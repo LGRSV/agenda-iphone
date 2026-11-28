@@ -36,7 +36,7 @@
     <div><h1>ARGOS</h1><p class="sub" id="sub">Sessão da chave de API no PC</p></div>
   </header>
   <main class="lista" id="lista"><div class="vazio" id="vazio">Carregando…</div></main>
-  <div class="dica" id="dica">Toque no + para anexar arquivos de qualquer tamanho (zip, planilha, PDF, foto). Os grandes vão em partes: deixe o app aberto até terminar.</div>
+  <div class="dica" id="dica">Toque no + para anexar arquivos de até 20 GB (zip, planilha, PDF, foto). Eles vão direto para o PC de casa: deixe o app aberto até terminar.</div>
   <input type="file" id="arq" multiple hidden>
   <form id="form"><button type="button" class="clip" id="clip" aria-label="Anexar arquivo">+</button><textarea id="txt" rows="1" placeholder="Escreva para a sessão do ARGOS…" autocomplete="off"></textarea><button id="btn">Enviar</button></form>
   <script src="./supabase-project-config.js?v=1"></script>
@@ -86,7 +86,62 @@
 
     const PEDACO = 40 * 1024 * 1024;
     const mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
+    // 28/11: arquivos vão direto ao PC pelo túnel (até 20 GB). O banco só é usado se o PC estiver fora, até 300 MB.
+    const PARTE_PC = 32 * 1024 * 1024, LIMITE = 20 * 1024 ** 3, LIMITE_BANCO = 300 * 1024 * 1024;
+    async function tunel() {
+      const { data: t } = await sb.from('argos_tunel').select('url,visto').maybeSingle();
+      return t && t.url ? t.url : null;
+    }
+    async function tokenAtual() { const { data: d } = await sb.auth.getSession(); return d?.session?.access_token || ''; }
+    async function pc(url, opts, tentativas) {
+      let ultimo;
+      for (let t = 0; t < (tentativas || 4); t++) {
+        try {
+          const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + await tokenAtual() } });
+          const j = await r.json().catch(() => ({}));
+          if (r.ok) return j;
+          ultimo = new Error(j.erro || ('HTTP ' + r.status));
+          if (r.status === 401 || r.status === 413 || r.status === 507) break;
+        } catch (e) { ultimo = e; }
+        await new Promise(ok => setTimeout(ok, 4000 * (t + 1)));
+      }
+      throw ultimo;
+    }
+    async function anexarPC(file, base, rot, barra) {
+      const { envio } = await pc(base + '/iniciar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nome: file.name, tamanho: file.size }) });
+      const total = Math.ceil(file.size / PARTE_PC), t0 = Date.now();
+      for (let n = 0; n < total; n++) {
+        const ini = n * PARTE_PC, pedaco = file.slice(ini, Math.min(file.size, ini + PARTE_PC));
+        await pc(base + '/parte?envio=' + envio + '&ini=' + ini, { method: 'PUT', body: pedaco }, 6);
+        const feito = Math.min(file.size, ini + PARTE_PC), vel = feito / Math.max(1, (Date.now() - t0) / 1000);
+        barra.firstChild.style.width = Math.round(feito / file.size * 100) + '%';
+        rot.textContent = 'Enviando ' + file.name + ': ' + mb(feito) + ' de ' + mb(file.size) +
+          ' · falta ~' + Math.max(1, Math.round((file.size - feito) / vel / 60)) + ' min. Deixe o app aberto.';
+      }
+      return await pc(base + '/concluir', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ envio }) });
+    }
     async function anexar(file) {
+      if (file.size > LIMITE) { alert(file.name + ' passa de 20 GB.'); return; }
+      const base = await tunel();
+      if (base) {
+        const card = document.createElement('div'); card.className = 'msg joao';
+        const rot = document.createElement('span'); rot.textContent = 'Preparando ' + file.name + '...';
+        const barra = document.createElement('div'); barra.className = 'barra'; barra.innerHTML = '<i></i>';
+        card.append(rot, barra); $('vazio')?.remove(); lista.appendChild(card); lista.scrollTop = lista.scrollHeight;
+        try {
+          const r = await anexarPC(file, base, rot, barra);
+          const anexo = { nome: file.name, tamanho: file.size, local: true, caminho: r.caminho };
+          const { data: m, error } = await sb.from('argos_chat').insert({ de: 'joao', texto: '[anexo] ' + file.name + ' (' + mb(file.size) + ')', anexo: anexo }).select('id,criado,de,texto,status').single();
+          card.remove();
+          if (error) { alert('O arquivo chegou no PC, mas a mensagem não: ' + error.message); return; }
+          mostrar(m);
+        } catch (e) { rot.textContent = 'Falhou ' + file.name + ': ' + (e.message || e) + '. Toque no + e mande de novo.'; }
+        return;
+      }
+      if (file.size > LIMITE_BANCO) { alert('O PC está fora do ar agora. Sem ele, só dá para mandar até 300 MB. Tente de novo daqui a pouco.'); return; }
+      return anexarBanco(file);
+    }
+    async function anexarBanco(file) {
       const envio = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
       const pasta = uid + '/' + envio, partes = Math.max(1, Math.ceil(file.size / PEDACO));
       const card = document.createElement('div'); card.className = 'msg joao';
