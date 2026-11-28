@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#050506">
   <meta name="app-page" content="argos.html">
-  <title>ARGOS</title>
+  <title>Casa</title>
   <style>
     :root{color-scheme:dark;--bg:#0c0d10;--surface:#1c1e23;--soft:#24272e;--line:#343943;--text:#f7f8fb;--muted:#9da5b3;--green:#25d366;--blue:#69c8ff;--red:#ff7f91;--eu:#14532d}
     *{box-sizing:border-box}[hidden]{display:none!important}html,body{height:100%;overflow:hidden}
@@ -14,7 +14,6 @@
     .head{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surface);flex:0 0 auto}
     .back{width:40px;height:40px;display:grid;place-items:center;border:1px solid var(--line);border-radius:12px;background:var(--soft);text-decoration:none;color:var(--text);font-size:26px;flex:0 0 auto}
     .head h1{margin:0;font-size:19px}.head .sub{margin:2px 0 0;color:var(--muted);font-size:12px}
-    .drive{margin-left:auto;border:1px solid var(--line);background:var(--soft);border-radius:10px;padding:8px 10px;text-decoration:none;color:var(--text);font-size:13px;white-space:nowrap}
     .lista{flex:1 1 0;min-height:0;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px;-webkit-overflow-scrolling:touch}
     .msg{max-width:86%;padding:8px 11px;border-radius:14px;white-space:pre-wrap;word-wrap:break-word;line-height:1.38}
     .msg.joao{align-self:flex-end;background:var(--eu);border-bottom-right-radius:4px}
@@ -27,18 +26,28 @@
     form button{border:0;background:var(--green);color:#032;font-weight:700;border-radius:12px;padding:0 16px}
     form button:disabled{opacity:.5}
     form .clip{background:var(--soft);color:var(--text);border:1px solid var(--line);font-size:22px;padding:0 14px}
-    .barra{height:4px;background:var(--line);border-radius:3px;margin-top:6px;overflow:hidden}.barra i{display:block;height:100%;width:0;background:var(--green)}
+    .envio{align-self:flex-end;width:min(92%,420px);background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+    .envio .nome{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .envio .linha{display:flex;justify-content:space-between;gap:8px;margin-top:6px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+    .envio .pct{font-size:22px;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums}
+    .barra{position:relative;height:10px;background:var(--soft);border-radius:6px;margin-top:6px;overflow:hidden}
+    .barra i{position:absolute;inset:0 auto 0 0;width:0;border-radius:6px;background:linear-gradient(90deg,#1faa55,var(--green));transition:width .35s ease;overflow:hidden}
+    .barra i::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(-45deg,rgba(255,255,255,.18) 0 8px,transparent 8px 16px);background-size:22px 22px;animation:listras 1s linear infinite}
+    .envio.ok .barra i::after,.envio.erro .barra i::after{animation:none;display:none}
+    .envio.erro .barra i{background:var(--red)}
+    @keyframes listras{to{background-position:22px 0}}
+    @media (prefers-reduced-motion:reduce){.barra i{transition:none}.barra i::after{animation:none}}
   </style>
 </head>
 <body>
   <header class="head">
     <a class="back" href="./" aria-label="Voltar">‹</a>
-    <div><h1>ARGOS</h1><p class="sub" id="sub">Sessão da chave de API no PC</p></div>
+    <div><h1>Casa</h1><p class="sub" id="sub">Mandar arquivos e falar com o PC de casa</p></div>
   </header>
   <main class="lista" id="lista"><div class="vazio" id="vazio">Carregando…</div></main>
-  <div class="dica" id="dica">Toque no + para anexar arquivos de até 20 GB (zip, planilha, PDF, foto). Eles vão direto para o PC de casa: deixe o app aberto até terminar.</div>
+  <div class="dica">Toque no + para mandar arquivos de até 20 GB. Eles chegam no PC de casa e vão para o seu Google Drive (pasta "Casa - recebidos"). Deixe esta tela aberta até terminar.</div>
   <input type="file" id="arq" multiple hidden>
-  <form id="form"><button type="button" class="clip" id="clip" aria-label="Anexar arquivo">+</button><textarea id="txt" rows="1" placeholder="Escreva para a sessão do ARGOS…" autocomplete="off"></textarea><button id="btn">Enviar</button></form>
+  <form id="form"><button type="button" class="clip" id="clip" aria-label="Anexar arquivo">+</button><textarea id="txt" rows="1" placeholder="Escreva para o PC de casa…" autocomplete="off"></textarea><button id="btn">Enviar</button></form>
   <script src="./supabase-project-config.js?v=1"></script>
   <script type="module">
     const cfg = window.AgendaSupabaseConfig || window.SUPABASE_AGENDA_CONFIG || (window.getSupabaseAgendaConfig ? window.getSupabaseAgendaConfig() : {});
@@ -84,112 +93,124 @@
       }).subscribe();
     await carregar();
 
-    const PEDACO = 40 * 1024 * 1024;
-    const mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
-    // 28/11: arquivos vão direto ao PC pelo túnel (até 20 GB). O banco só é usado se o PC estiver fora, até 300 MB.
-    const PARTE_PC = 32 * 1024 * 1024, LIMITE = 20 * 1024 ** 3;
-    async function tunel() {
-      const { data: t } = await sb.from('argos_tunel').select('url,visto').maybeSingle();
-      return t && t.url ? t.url : null;
-    }
+    // ---------------------------------------------------------------- envio de arquivos
+    const LIMITE = 20 * 1024 ** 3, LIMITE_BANCO = 4 * 1024 ** 3;
+    const PARTE_PC = 8 * 1024 * 1024;                      // direto ao PC: partes pequenas
+    const PARTE_BANCO = 16 * 1024 * 1024, NO_BANCO = 12;   // pelo banco: no máximo ~190 MB parados lá
+    const espera = ms => new Promise(ok => setTimeout(ok, ms));
+    const fmt = n => n >= 1073741824 ? (n / 1073741824).toFixed(2).replace('.', ',') + ' GB' : (n / 1048576).toFixed(n < 10485760 ? 1 : 0).replace('.', ',') + ' MB';
+    const tempo = s => !isFinite(s) || s <= 0 ? '...' : s < 60 ? Math.ceil(s) + ' s' : s < 3600 ? Math.round(s / 60) + ' min' : Math.floor(s / 3600) + ' h ' + Math.round(s % 3600 / 60) + ' min';
     async function tokenAtual() { const { data: d } = await sb.auth.getSession(); return d?.session?.access_token || ''; }
-    async function pc(url, opts, tentativas) {
+
+    function cartao(file) {
+      const c = document.createElement('div'); c.className = 'envio';
+      c.innerHTML = '<div class="nome"></div><div class="linha"><span class="pct">0%</span><span class="vel"></span></div><div class="barra"><i></i></div><div class="linha"><span class="qtd"></span><span class="eta"></span></div>';
+      c.querySelector('.nome').textContent = file.name;
+      $('vazio')?.remove(); lista.appendChild(c); lista.scrollTop = lista.scrollHeight;
+      let vel = 0, ultT = performance.now(), ultB = 0;
+      return {
+        el: c,
+        estado(t) { c.querySelector('.vel').textContent = t; },
+        progresso(feito) {
+          const agora = performance.now(), dt = (agora - ultT) / 1000;
+          if (dt > 0.5 && feito >= ultB) { const inst = (feito - ultB) / dt; vel = vel ? vel * 0.85 + inst * 0.15 : inst; ultT = agora; ultB = feito; }
+          const pct = Math.min(100, feito / file.size * 100);
+          c.querySelector('i').style.width = pct.toFixed(1) + '%';
+          c.querySelector('.pct').textContent = (pct < 10 ? pct.toFixed(1).replace('.', ',') : Math.floor(pct)) + '%';
+          c.querySelector('.qtd').textContent = fmt(feito) + ' de ' + fmt(file.size);
+          if (vel > 0) { c.querySelector('.vel').textContent = fmt(vel) + '/s'; c.querySelector('.eta').textContent = 'falta ' + tempo((file.size - feito) / vel); }
+        },
+        erro(t) { c.classList.add('erro'); c.querySelector('.vel').textContent = ''; c.querySelector('.eta').textContent = ''; c.querySelector('.qtd').textContent = 'Falhou: ' + t + '. Toque no + e mande de novo.'; },
+      };
+    }
+    // envia um pedaço com progresso byte a byte (XHR)
+    function subir(metodo, destino, corpo, cab, aoProgredir) {
+      return new Promise((ok, falha) => {
+        const x = new XMLHttpRequest();
+        x.open(metodo, destino);
+        Object.entries(cab).forEach(([k, v]) => x.setRequestHeader(k, v));
+        x.upload.onprogress = e => aoProgredir && aoProgredir(e.loaded);
+        x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText || '{}'); } catch (_) {}
+          x.status >= 200 && x.status < 300 ? ok(j) : falha(Object.assign(new Error(j.erro || j.message || ('HTTP ' + x.status)), { status: x.status })); };
+        x.onerror = () => falha(Object.assign(new Error('sem conexão'), { rede: true }));
+        x.ontimeout = () => falha(Object.assign(new Error('tempo esgotado'), { rede: true }));
+        x.timeout = 300000;
+        x.send(corpo);
+      });
+    }
+    async function comRepeticao(fn, vezes) {
       let ultimo;
-      for (let t = 0; t < (tentativas || 4); t++) {
-        try {
-          const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + await tokenAtual() } });
-          const j = await r.json().catch(() => ({}));
-          if (r.ok) return j;
-          ultimo = new Error(j.erro || ('HTTP ' + r.status));
-          if (r.status === 401 || r.status === 413 || r.status === 507) break;
-        } catch (e) { ultimo = e; }
-        await new Promise(ok => setTimeout(ok, 4000 * (t + 1)));
+      for (let t = 0; t < vezes; t++) {
+        try { return await fn(); } catch (e) { ultimo = e; if (e.status === 401 || e.status === 413 || e.status === 507) break; await espera(3000 * (t + 1)); }
       }
       throw ultimo;
     }
-    async function anexarPC(file, base, rot, barra) {
-      const { envio } = await pc(base + '/iniciar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nome: file.name, tamanho: file.size }) });
-      const total = Math.ceil(file.size / PARTE_PC), t0 = Date.now();
-      for (let n = 0; n < total; n++) {
-        const ini = n * PARTE_PC, pedaco = file.slice(ini, Math.min(file.size, ini + PARTE_PC));
-        await pc(base + '/parte?envio=' + envio + '&ini=' + ini, { method: 'PUT', body: pedaco }, 6);
-        const feito = Math.min(file.size, ini + PARTE_PC), vel = feito / Math.max(1, (Date.now() - t0) / 1000);
-        barra.firstChild.style.width = Math.round(feito / file.size * 100) + '%';
-        rot.textContent = 'Enviando ' + file.name + ': ' + mb(feito) + ' de ' + mb(file.size) +
-          ' · falta ~' + Math.max(1, Math.round((file.size - feito) / vel / 60)) + ' min. Deixe o app aberto.';
+
+    async function direto(file, base, ui) {
+      const { envio } = await subir('POST', base + '/iniciar', JSON.stringify({ nome: file.name, tamanho: file.size }),
+        { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await tokenAtual() });
+      ui.estado('direto ao PC');
+      for (let ini = 0; ini < file.size; ini += PARTE_PC) {
+        const pedaco = file.slice(ini, Math.min(file.size, ini + PARTE_PC));
+        await comRepeticao(async () => subir('PUT', base + '/parte?envio=' + envio + '&ini=' + ini, pedaco,
+          { Authorization: 'Bearer ' + await tokenAtual() }, b => ui.progresso(ini + b)), 6);
+        ui.progresso(Math.min(file.size, ini + PARTE_PC));
       }
-      return await pc(base + '/concluir', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ envio }) });
+      ui.estado('guardando no Drive');
+      return await subir('POST', base + '/concluir', JSON.stringify({ envio }), { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await tokenAtual() });
     }
-    async function anexar(file) {
-      if (file.size > LIMITE) { alert(file.name + ' passa de 20 GB.'); return; }
-      const base = await tunel();
-      if (base) {
-        const card = document.createElement('div'); card.className = 'msg joao';
-        const rot = document.createElement('span'); rot.textContent = 'Preparando ' + file.name + '...';
-        const barra = document.createElement('div'); barra.className = 'barra'; barra.innerHTML = '<i></i>';
-        card.append(rot, barra); $('vazio')?.remove(); lista.appendChild(card); lista.scrollTop = lista.scrollHeight;
-        try {
-          const r = await anexarPC(file, base, rot, barra);
-          const anexo = { nome: file.name, tamanho: file.size, local: true, caminho: r.caminho };
-          const { data: m, error } = await sb.from('argos_chat').insert({ de: 'joao', texto: '[anexo] ' + file.name + ' (' + mb(file.size) + ')', anexo: anexo }).select('id,criado,de,texto,status').single();
-          card.remove();
-          if (error) { alert('O arquivo chegou no PC, mas a mensagem não: ' + error.message); return; }
-          mostrar(m);
-        } catch (e) {
-          if (e && e.name === 'TypeError') {   // rede não alcança o túnel: vai pelo banco
-            card.remove(); return anexarBanco(file);
-          }
-          rot.textContent = 'Falhou ' + file.name + ': ' + (e.message || e) + '. Toque no + e mande de novo.';
-        }
-        return;
-      }
-      return anexarBanco(file);
-    }
-    const LIMITE_BANCO = 4 * 1024 ** 3, NO_BANCO = 6;
-    const espera = ms => new Promise(ok => setTimeout(ok, ms));
-    async function anexarBanco(file) {
-      if (file.size > LIMITE_BANCO) { alert('Desta rede o envio direto ao PC está bloqueado, e pelo banco o limite é 4 GB por arquivo. Para ' + file.name + ' use o OneDrive (em .zip) ou mande de outra internet (ex.: o 4G do celular).'); return; }
-      const pasta = uid + '/' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), partes = Math.max(1, Math.ceil(file.size / PEDACO));
-      const card = document.createElement('div'); card.className = 'msg joao';
-      const rot = document.createElement('span'); rot.textContent = 'Enviando ' + file.name + ' pelo banco (a rede bloqueia o envio direto)...';
-      const barra = document.createElement('div'); barra.className = 'barra'; barra.innerHTML = '<i></i>';
-      card.append(rot, barra); $('vazio')?.remove(); lista.appendChild(card); lista.scrollTop = lista.scrollHeight;
-      const falha = t => { rot.textContent = 'Falhou ' + file.name + ': ' + t + '. Toque no + e mande de novo.'; };
-      const { data: env, error: e0 } = await sb.from('argos_envios').insert({ nome: file.name, tamanho: file.size, pasta: pasta, partes: partes }).select('id').single();
-      if (e0) return falha(e0.message);
+
+    async function pelobanco(file, ui) {
+      if (file.size > LIMITE_BANCO) throw new Error('desta rede o envio direto ao PC está bloqueado e pelo banco o limite é 4 GB. Use o 4G do celular ou o OneDrive');
+      const pasta = uid + '/' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      const partes = Math.max(1, Math.ceil(file.size / PARTE_BANCO));
+      const { data: env, error: e0 } = await sb.from('argos_envios').insert({ nome: file.name, tamanho: file.size, pasta, partes, pedaco: PARTE_BANCO }).select('id').single();
+      if (e0) throw e0;
       const estado = async () => (await sb.from('argos_envios').select('baixadas,status,caminho,erro').eq('id', env.id).single()).data || {};
-      const t0 = Date.now();
+      ui.estado('pelo banco');
       for (let n = 0; n < partes; n++) {
-        for (let esperou = 0; ; esperou++) {           // no máximo NO_BANCO pedaços parados no banco
+        for (let t = 0; ; t++) {
           const st = await estado();
           if (n - (st.baixadas || 0) < NO_BANCO) break;
-          if (esperou > 200) return falha('o PC parou de baixar (está ligado?)');
-          rot.textContent = 'Esperando o PC baixar... ' + (st.baixadas || 0) + '/' + partes;
-          await espera(3000);
+          if (t > 200) throw new Error('o PC parou de receber (está ligado?)');
+          ui.estado('esperando o PC');
+          await espera(2500);
         }
-        const pedaco = file.slice(n * PEDACO, Math.min(file.size, (n + 1) * PEDACO));
-        let erro = null;
-        for (let t = 0; t < 4; t++) {
-          const r = await sb.storage.from('argos-anexos').upload(pasta + '/' + n, pedaco, { contentType: 'application/octet-stream', upsert: true });
-          erro = r.error; if (!erro) break; await espera(4000 * (t + 1));
-        }
-        if (erro) return falha(erro.message);
+        const ini = n * PARTE_BANCO, pedaco = file.slice(ini, Math.min(file.size, ini + PARTE_BANCO));
+        await comRepeticao(async () => subir('POST', url + '/storage/v1/object/argos-anexos/' + pasta + '/' + n, pedaco,
+          { Authorization: 'Bearer ' + await tokenAtual(), apikey: key, 'x-upsert': 'true', 'Content-Type': 'application/octet-stream' },
+          b => ui.progresso(ini + b)), 5);
         await sb.from('argos_envios').update({ enviadas: n + 1 }).eq('id', env.id);
-        const feito = Math.min(file.size, (n + 1) * PEDACO), vel = feito / Math.max(1, (Date.now() - t0) / 1000);
-        barra.firstChild.style.width = Math.round(feito / file.size * 100) + '%';
-        rot.textContent = 'Enviando ' + file.name + ': ' + mb(feito) + ' de ' + mb(file.size) + ' · falta ~' + Math.max(1, Math.round((file.size - feito) / vel / 60)) + ' min. Deixe o app aberto.';
+        ui.progresso(Math.min(file.size, ini + PARTE_BANCO));
       }
-      let st = {};
-      for (let t = 0; t < 300; t++) { st = await estado(); if (st.status !== 'enviando') break; rot.textContent = 'Terminando no PC... ' + (st.baixadas || 0) + '/' + partes; await espera(3000); }
-      if (st.status !== 'recebido') return falha(st.erro || 'o PC não confirmou');
-      const anexo = { nome: file.name, tamanho: file.size, local: true, caminho: st.caminho };
-      const { data: m, error } = await sb.from('argos_chat').insert({ de: 'joao', texto: '[anexo] ' + file.name + ' (' + mb(file.size) + ')', anexo: anexo }).select('id,criado,de,texto,status').single();
-      card.remove();
+      ui.estado('guardando no Drive');
+      for (let t = 0; t < 400; t++) { const st = await estado(); if (st.status === 'recebido') return st; if (st.status === 'erro') throw new Error(st.erro || 'erro no PC'); await espera(2500); }
+      throw new Error('o PC não confirmou');
+    }
+
+    async function anexar(file) {
+      if (file.size > LIMITE) { alert(file.name + ' passa de 20 GB.'); return; }
+      const ui = cartao(file);
+      ui.estado('preparando');
+      let r = null;
+      try {
+        const { data: t } = await sb.from('argos_tunel').select('url').maybeSingle();
+        if (t && t.url) {
+          try { r = await direto(file, t.url, ui); }
+          catch (e) { if (!e.rede) throw e; }      // a rede não alcança o PC (ex.: Energisa): vai pelo banco
+        }
+        if (!r) r = await pelobanco(file, ui);
+      } catch (e) { ui.erro(e.message || String(e)); return; }
+      ui.progresso(file.size); ui.el.classList.add('ok'); ui.estado('chegou');
+      const anexo = { nome: file.name, tamanho: file.size, local: true, caminho: r.caminho };
+      const { data: m, error } = await sb.from('argos_chat').insert({ de: 'joao', texto: '[anexo] ' + file.name + ' (' + fmt(file.size) + ')', anexo }).select('id,criado,de,texto,status').single();
+      setTimeout(() => ui.el.remove(), 1500);
       if (error) { alert('O arquivo chegou no PC, mas a mensagem não: ' + error.message); return; }
       mostrar(m);
     }
     $('clip').addEventListener('click', () => { $('arq').value = ''; $('arq').click(); });
     $('arq').addEventListener('change', async e => { for (const f of [...e.target.files]) await anexar(f); });
+    addEventListener('beforeunload', e => { if (lista.querySelector('.envio:not(.ok):not(.erro)')) { e.preventDefault(); e.returnValue = ''; } });
 
     const txt = $('txt'), btn = $('btn');
     txt.addEventListener('input', () => { txt.style.height = 'auto'; txt.style.height = Math.min(txt.scrollHeight, innerHeight * 0.4) + 'px'; });
