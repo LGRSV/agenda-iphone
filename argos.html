@@ -26,17 +26,19 @@
     textarea{flex:1;min-height:42px;max-height:40vh;resize:none;border:1px solid var(--line);background:var(--soft);border-radius:12px;padding:10px}
     form button{border:0;background:var(--green);color:#032;font-weight:700;border-radius:12px;padding:0 16px}
     form button:disabled{opacity:.5}
+    form .clip{background:var(--soft);color:var(--text);border:1px solid var(--line);font-size:22px;padding:0 14px}
+    .barra{height:4px;background:var(--line);border-radius:3px;margin-top:6px;overflow:hidden}.barra i{display:block;height:100%;width:0;background:var(--green)}
   </style>
 </head>
 <body>
   <header class="head">
     <a class="back" href="./" aria-label="Voltar">‹</a>
     <div><h1>ARGOS</h1><p class="sub" id="sub">Sessão da chave de API no PC</p></div>
-    <a class="drive" id="drive" href="https://drive.google.com/drive/folders/1cLv3-uCm5IfH1DIZai_hB3r5hJRID9ER" target="_blank" rel="noopener">Arquivos (Drive)</a>
   </header>
   <main class="lista" id="lista"><div class="vazio" id="vazio">Carregando…</div></main>
-  <div class="dica">Arquivos de qualquer tamanho: toque em <b>Arquivos (Drive)</b> e suba na pasta "ARGOS - enviar". A sessão vê quando o envio termina.</div>
-  <form id="form"><textarea id="txt" rows="1" placeholder="Escreva para a sessão do ARGOS…" autocomplete="off"></textarea><button id="btn">Enviar</button></form>
+  <div class="dica" id="dica">Toque no + para anexar arquivos de qualquer tamanho (zip, planilha, PDF, foto). Os grandes vão em partes: deixe o app aberto até terminar.</div>
+  <input type="file" id="arq" multiple hidden>
+  <form id="form"><button type="button" class="clip" id="clip" aria-label="Anexar arquivo">+</button><textarea id="txt" rows="1" placeholder="Escreva para a sessão do ARGOS…" autocomplete="off"></textarea><button id="btn">Enviar</button></form>
   <script src="./supabase-project-config.js?v=1"></script>
   <script type="module">
     const cfg = window.AgendaSupabaseConfig || window.SUPABASE_AGENDA_CONFIG || (window.getSupabaseAgendaConfig ? window.getSupabaseAgendaConfig() : {});
@@ -81,6 +83,37 @@
         if (m && m.id) mostrar(m);
       }).subscribe();
     await carregar();
+
+    const PEDACO = 40 * 1024 * 1024;
+    const mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
+    async function anexar(file) {
+      const envio = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      const pasta = uid + '/' + envio, partes = Math.max(1, Math.ceil(file.size / PEDACO));
+      const card = document.createElement('div'); card.className = 'msg joao';
+      const rot = document.createElement('span'); rot.textContent = 'Enviando ' + file.name + ' (' + mb(file.size) + ')...';
+      const barra = document.createElement('div'); barra.className = 'barra'; barra.innerHTML = '<i></i>';
+      card.append(rot, barra);
+      $('vazio')?.remove(); lista.appendChild(card); lista.scrollTop = lista.scrollHeight;
+      for (let n = 0; n < partes; n++) {
+        const pedaco = file.slice(n * PEDACO, Math.min(file.size, (n + 1) * PEDACO));
+        let erro = null;
+        for (let t = 0; t < 3; t++) {
+          const r = await sb.storage.from('argos-anexos').upload(pasta + '/' + n, pedaco, { contentType: 'application/octet-stream', upsert: true });
+          erro = r.error; if (!erro) break;
+          await new Promise(ok => setTimeout(ok, 3000));
+        }
+        if (erro) { rot.textContent = 'Falhou ' + file.name + ': ' + erro.message + '. Tente de novo.'; return; }
+        barra.firstChild.style.width = Math.round((n + 1) / partes * 100) + '%';
+        rot.textContent = 'Enviando ' + file.name + ' (' + mb(file.size) + ')... ' + (n + 1) + '/' + partes;
+      }
+      const anexo = { nome: file.name, tamanho: file.size, tipo: file.type || '', pasta: pasta, partes: partes };
+      const { data: m, error } = await sb.from('argos_chat').insert({ de: 'joao', texto: '[anexo] ' + file.name + ' (' + mb(file.size) + ')', anexo: anexo }).select('id,criado,de,texto,status').single();
+      card.remove();
+      if (error) { alert('O arquivo subiu, mas a mensagem não: ' + error.message); return; }
+      mostrar(m);
+    }
+    $('clip').addEventListener('click', () => { $('arq').value = ''; $('arq').click(); });
+    $('arq').addEventListener('change', async e => { for (const f of [...e.target.files]) await anexar(f); });
 
     const txt = $('txt'), btn = $('btn');
     txt.addEventListener('input', () => { txt.style.height = 'auto'; txt.style.height = Math.min(txt.scrollHeight, innerHeight * 0.4) + 'px'; });
