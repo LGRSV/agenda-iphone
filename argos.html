@@ -87,7 +87,7 @@
     const PEDACO = 40 * 1024 * 1024;
     const mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
     // 28/11: arquivos vão direto ao PC pelo túnel (até 20 GB). O banco só é usado se o PC estiver fora, até 300 MB.
-    const PARTE_PC = 32 * 1024 * 1024, LIMITE = 20 * 1024 ** 3, LIMITE_BANCO = 300 * 1024 * 1024;
+    const PARTE_PC = 32 * 1024 * 1024, LIMITE = 20 * 1024 ** 3;
     async function tunel() {
       const { data: t } = await sb.from('argos_tunel').select('url,visto').maybeSingle();
       return t && t.url ? t.url : null;
@@ -135,36 +135,57 @@
           card.remove();
           if (error) { alert('O arquivo chegou no PC, mas a mensagem não: ' + error.message); return; }
           mostrar(m);
-        } catch (e) { rot.textContent = 'Falhou ' + file.name + ': ' + (e.message || e) + '. Toque no + e mande de novo.'; }
+        } catch (e) {
+          if (e && e.name === 'TypeError') {   // rede não alcança o túnel: vai pelo banco
+            card.remove(); return anexarBanco(file);
+          }
+          rot.textContent = 'Falhou ' + file.name + ': ' + (e.message || e) + '. Toque no + e mande de novo.';
+        }
         return;
       }
-      if (file.size > LIMITE_BANCO) { alert('O PC está fora do ar agora. Sem ele, só dá para mandar até 300 MB. Tente de novo daqui a pouco.'); return; }
       return anexarBanco(file);
     }
+    const LIMITE_BANCO = 4 * 1024 ** 3, NO_BANCO = 6;
+    const espera = ms => new Promise(ok => setTimeout(ok, ms));
     async function anexarBanco(file) {
-      const envio = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-      const pasta = uid + '/' + envio, partes = Math.max(1, Math.ceil(file.size / PEDACO));
+      if (file.size > LIMITE_BANCO) { alert('Desta rede o envio direto ao PC está bloqueado, e pelo banco o limite é 4 GB por arquivo. Para ' + file.name + ' use o OneDrive (em .zip) ou mande de outra internet (ex.: o 4G do celular).'); return; }
+      const pasta = uid + '/' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), partes = Math.max(1, Math.ceil(file.size / PEDACO));
       const card = document.createElement('div'); card.className = 'msg joao';
-      const rot = document.createElement('span'); rot.textContent = 'Enviando ' + file.name + ' (' + mb(file.size) + ')...';
+      const rot = document.createElement('span'); rot.textContent = 'Enviando ' + file.name + ' pelo banco (a rede bloqueia o envio direto)...';
       const barra = document.createElement('div'); barra.className = 'barra'; barra.innerHTML = '<i></i>';
-      card.append(rot, barra);
-      $('vazio')?.remove(); lista.appendChild(card); lista.scrollTop = lista.scrollHeight;
+      card.append(rot, barra); $('vazio')?.remove(); lista.appendChild(card); lista.scrollTop = lista.scrollHeight;
+      const falha = t => { rot.textContent = 'Falhou ' + file.name + ': ' + t + '. Toque no + e mande de novo.'; };
+      const { data: env, error: e0 } = await sb.from('argos_envios').insert({ nome: file.name, tamanho: file.size, pasta: pasta, partes: partes }).select('id').single();
+      if (e0) return falha(e0.message);
+      const estado = async () => (await sb.from('argos_envios').select('baixadas,status,caminho,erro').eq('id', env.id).single()).data || {};
+      const t0 = Date.now();
       for (let n = 0; n < partes; n++) {
+        for (let esperou = 0; ; esperou++) {           // no máximo NO_BANCO pedaços parados no banco
+          const st = await estado();
+          if (n - (st.baixadas || 0) < NO_BANCO) break;
+          if (esperou > 200) return falha('o PC parou de baixar (está ligado?)');
+          rot.textContent = 'Esperando o PC baixar... ' + (st.baixadas || 0) + '/' + partes;
+          await espera(3000);
+        }
         const pedaco = file.slice(n * PEDACO, Math.min(file.size, (n + 1) * PEDACO));
         let erro = null;
-        for (let t = 0; t < 3; t++) {
+        for (let t = 0; t < 4; t++) {
           const r = await sb.storage.from('argos-anexos').upload(pasta + '/' + n, pedaco, { contentType: 'application/octet-stream', upsert: true });
-          erro = r.error; if (!erro) break;
-          await new Promise(ok => setTimeout(ok, 3000));
+          erro = r.error; if (!erro) break; await espera(4000 * (t + 1));
         }
-        if (erro) { rot.textContent = 'Falhou ' + file.name + ': ' + erro.message + '. Tente de novo.'; return; }
-        barra.firstChild.style.width = Math.round((n + 1) / partes * 100) + '%';
-        rot.textContent = 'Enviando ' + file.name + ' (' + mb(file.size) + ')... ' + (n + 1) + '/' + partes;
+        if (erro) return falha(erro.message);
+        await sb.from('argos_envios').update({ enviadas: n + 1 }).eq('id', env.id);
+        const feito = Math.min(file.size, (n + 1) * PEDACO), vel = feito / Math.max(1, (Date.now() - t0) / 1000);
+        barra.firstChild.style.width = Math.round(feito / file.size * 100) + '%';
+        rot.textContent = 'Enviando ' + file.name + ': ' + mb(feito) + ' de ' + mb(file.size) + ' · falta ~' + Math.max(1, Math.round((file.size - feito) / vel / 60)) + ' min. Deixe o app aberto.';
       }
-      const anexo = { nome: file.name, tamanho: file.size, tipo: file.type || '', pasta: pasta, partes: partes };
+      let st = {};
+      for (let t = 0; t < 300; t++) { st = await estado(); if (st.status !== 'enviando') break; rot.textContent = 'Terminando no PC... ' + (st.baixadas || 0) + '/' + partes; await espera(3000); }
+      if (st.status !== 'recebido') return falha(st.erro || 'o PC não confirmou');
+      const anexo = { nome: file.name, tamanho: file.size, local: true, caminho: st.caminho };
       const { data: m, error } = await sb.from('argos_chat').insert({ de: 'joao', texto: '[anexo] ' + file.name + ' (' + mb(file.size) + ')', anexo: anexo }).select('id,criado,de,texto,status').single();
       card.remove();
-      if (error) { alert('O arquivo subiu, mas a mensagem não: ' + error.message); return; }
+      if (error) { alert('O arquivo chegou no PC, mas a mensagem não: ' + error.message); return; }
       mostrar(m);
     }
     $('clip').addEventListener('click', () => { $('arq').value = ''; $('arq').click(); });
