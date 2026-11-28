@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#050506">
+  <meta name="app-page" content="argos.html">
+  <title>ARGOS</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0c0d10;--surface:#1c1e23;--soft:#24272e;--line:#343943;--text:#f7f8fb;--muted:#9da5b3;--green:#25d366;--blue:#69c8ff;--red:#ff7f91;--eu:#14532d}
+    *{box-sizing:border-box}[hidden]{display:none!important}html,body{height:100%;overflow:hidden}
+    body{margin:0;width:100%;height:100vh;height:100dvh;background:var(--bg);color:var(--text);font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+    button,input,textarea{font:inherit;color:inherit}
+    .head{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surface);flex:0 0 auto}
+    .back{width:40px;height:40px;display:grid;place-items:center;border:1px solid var(--line);border-radius:12px;background:var(--soft);text-decoration:none;color:var(--text);font-size:26px;flex:0 0 auto}
+    .head h1{margin:0;font-size:19px}.head .sub{margin:2px 0 0;color:var(--muted);font-size:12px}
+    .drive{margin-left:auto;border:1px solid var(--line);background:var(--soft);border-radius:10px;padding:8px 10px;text-decoration:none;color:var(--text);font-size:13px;white-space:nowrap}
+    .lista{flex:1 1 0;min-height:0;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px;-webkit-overflow-scrolling:touch}
+    .msg{max-width:86%;padding:8px 11px;border-radius:14px;white-space:pre-wrap;word-wrap:break-word;line-height:1.38}
+    .msg.joao{align-self:flex-end;background:var(--eu);border-bottom-right-radius:4px}
+    .msg.argos{align-self:flex-start;background:var(--surface);border:1px solid var(--line);border-bottom-left-radius:4px}
+    .msg .h{display:block;margin-top:4px;font-size:11px;color:var(--muted);text-align:right}
+    .vazio{margin:auto;color:var(--muted);text-align:center;padding:20px;max-width:340px}
+    .dica{padding:6px 12px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);background:var(--surface)}
+    form{display:flex;gap:8px;padding:8px 10px;background:var(--surface);border-top:1px solid var(--line);flex:0 0 auto}
+    textarea{flex:1;min-height:42px;max-height:40vh;resize:none;border:1px solid var(--line);background:var(--soft);border-radius:12px;padding:10px}
+    form button{border:0;background:var(--green);color:#032;font-weight:700;border-radius:12px;padding:0 16px}
+    form button:disabled{opacity:.5}
+  </style>
+</head>
+<body>
+  <header class="head">
+    <a class="back" href="./" aria-label="Voltar">‹</a>
+    <div><h1>ARGOS</h1><p class="sub" id="sub">Sessão da chave de API no PC</p></div>
+    <a class="drive" id="drive" href="https://drive.google.com/drive/folders/1cLv3-uCm5IfH1DIZai_hB3r5hJRID9ER" target="_blank" rel="noopener">Arquivos (Drive)</a>
+  </header>
+  <main class="lista" id="lista"><div class="vazio" id="vazio">Carregando…</div></main>
+  <div class="dica">Arquivos de qualquer tamanho: toque em <b>Arquivos (Drive)</b> e suba na pasta "ARGOS - enviar". A sessão vê quando o envio termina.</div>
+  <form id="form"><textarea id="txt" rows="1" placeholder="Escreva para a sessão do ARGOS…" autocomplete="off"></textarea><button id="btn">Enviar</button></form>
+  <script src="./supabase-project-config.js?v=1"></script>
+  <script type="module">
+    const cfg = window.AgendaSupabaseConfig || window.SUPABASE_AGENDA_CONFIG || (window.getSupabaseAgendaConfig ? window.getSupabaseAgendaConfig() : {});
+    const url = cfg.url || 'https://uabpevnjfcwidbjscowq.supabase.co';
+    const key = cfg.publishableKey || 'sb_publishable_SHH7EV0MT5grOTdCFM-V-w_FqPrtzPh';
+    const $ = id => document.getElementById(id);
+    const lista = $('lista'), vistos = new Set();
+    const hora = ts => { const d = new Date(ts), hoje = new Date();
+      return (d.toDateString() === hoje.toDateString() ? '' : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ') +
+             d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
+    const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm');
+    const sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+    const { data } = await sb.auth.getSession();
+    const uid = data?.session?.user?.id;
+    if (!uid) { location.replace('./?locked=1'); throw new Error('sem login'); }
+    sb.realtime.setAuth(data.session.access_token);
+    sb.auth.onAuthStateChange((_, s) => { if (s?.access_token) sb.realtime.setAuth(s.access_token); });
+
+    function mostrar(m) {
+      if (vistos.has(m.id)) return; vistos.add(m.id);
+      $('vazio')?.remove();
+      const perto = lista.scrollHeight - lista.scrollTop - lista.clientHeight < 120;
+      const d = document.createElement('div');
+      d.className = 'msg ' + m.de;
+      d.textContent = m.texto;
+      const h = document.createElement('span'); h.className = 'h';
+      h.textContent = hora(m.criado) + (m.de === 'joao' ? (m.status === 'entregue' ? ' · entregue' : ' · enviando') : '');
+      h.dataset.id = m.id; d.appendChild(h);
+      lista.appendChild(d);
+      if (perto || m.de === 'joao') lista.scrollTop = lista.scrollHeight;
+    }
+    async function carregar() {
+      const { data: rows, error } = await sb.from('argos_chat').select('id,criado,de,texto,status').order('id', { ascending: false }).limit(200);
+      if (error) { $('vazio').textContent = 'Não consegui abrir o chat: ' + error.message; return; }
+      if (!rows.length) $('vazio').textContent = 'Nenhuma mensagem ainda.';
+      rows.reverse().forEach(mostrar);
+      lista.scrollTop = lista.scrollHeight;
+    }
+    sb.channel('argos-chat')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'argos_chat', filter: `owner_id=eq.${uid}` }, ({ new: m, eventType }) => {
+        if (eventType === 'UPDATE') { const h = lista.querySelector(`.h[data-id="${m.id}"]`); if (h && m.de === 'joao') h.textContent = hora(m.criado) + ' · entregue'; return; }
+        if (m && m.id) mostrar(m);
+      }).subscribe();
+    await carregar();
+
+    const txt = $('txt'), btn = $('btn');
+    txt.addEventListener('input', () => { txt.style.height = 'auto'; txt.style.height = Math.min(txt.scrollHeight, innerHeight * 0.4) + 'px'; });
+    $('form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const t = txt.value.trim(); if (!t) return;
+      btn.disabled = true;
+      const { data: m, error } = await sb.from('argos_chat').insert({ de: 'joao', texto: t }).select('id,criado,de,texto,status').single();
+      btn.disabled = false;
+      if (error) { alert('Não enviou: ' + error.message); return; }
+      txt.value = ''; txt.style.height = 'auto'; mostrar(m);
+    });
+  </script>
+</body>
+</html>
