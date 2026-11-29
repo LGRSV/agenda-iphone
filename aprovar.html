@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#111418">
+  <meta name="app-page" content="aprovar.html">
+  <title>Aprovações</title>
+  <style>
+    :root{color-scheme:dark;--bg:#111418;--card:#1b2027;--line:#2a313a;--text:#eef1f4;--muted:#93a0ad;--ok:#1f9d6b;--no:#c2453d;--warn:#d9a441}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--text);font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
+      padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 24px)}
+    header{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+    header a{color:var(--muted);text-decoration:none;font-size:26px;line-height:1;padding:4px 8px}
+    h1{font-size:20px;margin:0;font-weight:600}
+    .sub{color:var(--muted);font-size:13px;margin:2px 0 0}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:0 0 12px}
+    .card h2{font-size:16px;margin:0 0 4px}
+    .meta{color:var(--muted);font-size:12.5px;margin:0 0 8px}
+    pre{white-space:pre-wrap;word-break:break-word;background:#0c0f12;border-radius:10px;padding:10px;margin:0 0 12px;font:12.5px ui-monospace,Menlo,Consolas,monospace;max-height:260px;overflow:auto}
+    .botoes{display:flex;gap:10px}
+    button{flex:1;border:0;border-radius:12px;padding:14px;font-size:16px;font-weight:600;color:#fff;cursor:pointer}
+    .sim{background:var(--ok)}.nao{background:var(--no)}
+    button:disabled{opacity:.45}
+    .aviso{color:var(--warn);font-size:13px;margin:0 0 10px}
+    .feito{color:var(--muted);font-size:13.5px}
+    .vazio{color:var(--muted);text-align:center;padding:40px 10px}
+  </style>
+  <script>(function(){try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||!/^sb-.*-auth-token$/.test(k))continue;var r=JSON.parse(localStorage.getItem(k)||'null'),s=r&&(r.currentSession||r.session||r);if(s&&(s.refresh_token||s.access_token))return;}}catch(_){}location.replace('./?locked=1');})();</script>
+</head>
+<body>
+  <header>
+    <a href="./" aria-label="Voltar para a agenda">&lsaquo;</a>
+    <div><h1>Aprovações do Claude</h1><p class="sub" id="estado">Carregando…</p></div>
+  </header>
+  <main id="lista"></main>
+  <script src="./supabase-project-config.js?v=1"></script>
+  <script type="module">
+    const MODULE_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
+    const $ = id => document.getElementById(id);
+    const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const hora = ts => new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const params = new URLSearchParams(location.search);
+    const decididos = new Map();
+    let sb;
+
+    // o código de uso único chega na notificação (link) ou fica guardado pelo service worker quando o push chega
+    async function codigo(id) {
+      if (params.get('id') === id && params.get('c')) return params.get('c');
+      try { const r = await (await caches.open('jarvis-aprov')).match('./aprov/' + id); if (r) return await r.text(); } catch (_) {}
+      return null;
+    }
+
+    async function decidir(id, decisao, btns) {
+      btns.forEach(b => b.disabled = true);
+      const c = await codigo(id);
+      if (!c) { alert('Abra pela notificação para aprovar este pedido.'); btns.forEach(b => b.disabled = false); return; }
+      const { data, error } = await sb.rpc('jarvis_aprov_decidir', { p_id: id, p_decisao: decisao, p_codigo: c });
+      if (error) { alert('Não deu: ' + error.message); btns.forEach(b => b.disabled = false); return; }
+      decididos.set(id, data === 'indisponivel' ? 'Esse pedido já expirou ou foi respondido.' : (data === 'aprovado' ? 'Aprovado. A sessão continua sozinha.' : 'Negado.'));
+      try { (await caches.open('jarvis-aprov')).delete('./aprov/' + id); } catch (_) {}
+      carregar();
+    }
+
+    async function carregar() {
+      const { data, error } = await sb.from('jarvis_aprovacoes').select('id,sessao,tipo,titulo,detalhe,status,criado_em,expira_em')
+        .order('criado_em', { ascending: false }).limit(15);
+      if (error) { $('estado').textContent = 'Erro: ' + error.message; return; }
+      const agora = Date.now();
+      const pend = data.filter(a => a.status === 'pendente' && new Date(a.expira_em) > agora);
+      $('estado').textContent = pend.length ? `${pend.length} esperando você` : 'Nada esperando aprovação';
+      const html = [];
+      for (const a of data) {
+        const aberto = a.status === 'pendente' && new Date(a.expira_em) > agora;
+        if (!aberto && !decididos.has(a.id) && agora - new Date(a.criado_em) > 6 * 3600e3) continue;
+        const min = Math.max(0, Math.round((new Date(a.expira_em) - agora) / 60000));
+        const temCod = aberto ? await codigo(a.id) : null;
+        html.push(`<section class="card"><h2>${esc(a.titulo)}</h2>
+          <p class="meta">${esc(a.sessao)} · ${hora(a.criado_em)}${aberto ? ` · expira em ${min} min` : ''}</p>
+          <pre>${esc(a.detalhe)}</pre>
+          ${aberto ? (temCod ? '' : '<p class="aviso">Abra pela notificação para poder aprovar.</p>') +
+            `<div class="botoes"><button class="sim" data-id="${a.id}" data-d="aprovado">Aprovar</button><button class="nao" data-id="${a.id}" data-d="negado">Negar</button></div>`
+            : `<p class="feito">${esc(decididos.get(a.id) || ({ aprovado: 'Aprovado', negado: 'Negado', expirado: 'Expirou (ficou para o terminal)', pendente: 'Expirou' }[a.status]))}</p>`}
+        </section>`);
+      }
+      $('lista').innerHTML = html.join('') || '<p class="vazio">Quando uma sessão do Claude pedir aprovação, ela aparece aqui e o celular avisa.</p>';
+      document.querySelectorAll('button[data-id]').forEach(b => b.addEventListener('click', () => {
+        const par = [...document.querySelectorAll(`button[data-id="${b.dataset.id}"]`)];
+        decidir(b.dataset.id, b.dataset.d, par);
+      }));
+    }
+
+    (async () => {
+      const conf = window.getSupabaseAgendaConfig ? window.getSupabaseAgendaConfig() : (window.AgendaSupabaseConfig || {});
+      const { createClient } = await import(MODULE_URL);
+      sb = createClient(conf.url || 'https://uabpevnjfcwidbjscowq.supabase.co', conf.publishableKey || 'sb_publishable_SHH7EV0MT5grOTdCFM-V-w_FqPrtzPh',
+        { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+      const { data } = await sb.auth.getSession();
+      if (!data?.session) { location.replace('./?locked=1'); return; }
+      await carregar();
+      setInterval(carregar, 5000);
+    })();
+  </script>
+</body>
+</html>
