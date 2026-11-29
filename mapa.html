@@ -81,6 +81,7 @@
       <button id="btnSeguir" class="on" type="button" title="Centralizar em mim e seguir" aria-label="Centralizar em mim">◎</button>
       <button id="btnTudo" type="button" title="Ver todos os locais" aria-label="Ver todos os locais">⤢</button>
       <button id="btnPerto" type="button" title="Estabelecimentos perto de mim" aria-label="Estabelecimentos perto de mim">🏪</button>
+      <button id="btnSempre" type="button" title="Permitir localização sempre" aria-label="Permitir localização sempre">📍</button>
     </div>
   </div>
   <section class="lista" id="lista"><div class="vazio">Carregando…</div></section>
@@ -104,6 +105,11 @@
     <div id="ptLista"></div>
     <div class="sheet-acoes"><span style="flex:1"></span><button id="ptFechar" type="button">Fechar</button></div>
   </div></div>
+  <div class="sheet" id="sheetSempre" hidden><div class="sheet-card" role="dialog" aria-labelledby="smTit">
+    <h3 id="smTit">Localização sempre ligada</h3>
+    <p class="sub2" id="smTxt"></p>
+    <div class="sheet-acoes"><span style="flex:1"></span><button id="smFechar" type="button">Fechar</button><button id="smAbrir" type="button" hidden>Abrir Ajustes</button></div>
+  </div></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="./vendor/leaflet/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="></script>
   <script src="./localizacao.js?v=4"></script>
@@ -111,5 +117,26 @@
   <script src="./rotas.js?v=3"></script>
   <script src="./estabelecimentos.js?v=1"></script>
   <script src="./mapa.js?v=3"></script>
+  <script>
+  /* 28/11/2026: botão para deixar a localização "Sempre" (o app nativo grava a rota com a tela apagada).
+     No app nativo abre os Ajustes da Agenda (BackgroundGeolocation.openSettings). No Safari/PWA o iOS não
+     permite "Sempre" para site: mostra como parar de perguntar toda vez. */
+  (() => {
+    const C = window.Capacitor, nativo = !!(C && C.isNativePlatform && C.isNativePlatform());
+    const sh = document.getElementById('sheetSempre'), txt = document.getElementById('smTxt'), abrir = document.getElementById('smAbrir');
+    document.getElementById('btnSempre').addEventListener('click', () => {
+      txt.innerHTML = nativo
+        ? 'Em <b>Ajustes › Agenda › Localização</b>, escolha <b>Sempre</b> e ligue <b>Localização Precisa</b>. Assim o mapa e as rotas continuam com a tela apagada.'
+        : 'No site, o iPhone não deixa "Sempre". Para não perguntar toda vez: <b>Ajustes › Privacidade e Segurança › Serviços de Localização › Sites do Safari › Durante o Uso</b> e, no Safari, <b>aA › Ajustes do Site › Localização › Permitir</b>. Para gravar com a tela apagada, use o app Agenda instalado.';
+      abrir.hidden = !nativo;
+      sh.hidden = false;
+    });
+    abrir.addEventListener('click', async () => {
+      try { await C.nativePromise('BackgroundGeolocation', 'openSettings', {}); }
+      catch (_) { try { location.href = 'app-settings:'; } catch (__) {} }
+    });
+    document.getElementById('smFechar').addEventListener('click', () => { sh.hidden = true; });
+  })();
+  </script>
 </body>
 </html>
