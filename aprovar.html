@@ -52,7 +52,7 @@
     const hora = ts => new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     const params = new URLSearchParams(location.search);
     const decididos = new Map();
-    let sb;
+    let sb, URL_SB, CHAVE_PUB;
 
     // o código de uso único chega na notificação (link) ou fica guardado pelo service worker quando o push chega
     async function codigo(id) {
@@ -63,9 +63,26 @@
 
     async function decidir(id, decisao, btns) {
       btns.forEach(b => b.disabled = true);
+      let data, error;
       const c = await codigo(id);
-      if (!c) { alert('Abra pela notificação para aprovar este pedido.'); btns.forEach(b => b.disabled = false); return; }
-      const { data, error } = await sb.rpc('jarvis_aprov_decidir', { p_id: id, p_decisao: decisao, p_codigo: c });
+      if (c) {
+        ({ data, error } = await sb.rpc('jarvis_aprov_decidir', { p_id: id, p_decisao: decisao, p_codigo: c }));
+      } else {
+        // aberto pela aba do app (sem a notificação): decide com o login; o servidor sela a decisão
+        try {
+          const { data: ses } = await sb.auth.getSession();
+          const tok = ses?.session?.access_token;
+          if (!tok) throw new Error('faça login de novo');
+          const r = await fetch(URL_SB + '/functions/v1/jarvis-aprovar', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', apikey: CHAVE_PUB, Authorization: 'Bearer ' + tok },
+            body: JSON.stringify({ acao: 'decidir', id, decisao }),
+          });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(j.erro || ('erro ' + r.status));
+          data = j.resultado;
+        } catch (e) { error = e; }
+      }
       if (error) { alert('Não deu: ' + error.message); btns.forEach(b => b.disabled = false); return; }
       decididos.set(id, data === 'indisponivel' ? 'Esse pedido já expirou ou foi respondido.' : (data === 'aprovado' ? 'Aprovado. A sessão continua sozinha.' : 'Negado.'));
       try { (await caches.open('jarvis-aprov')).delete('./aprov/' + id); } catch (_) {}
@@ -95,14 +112,12 @@
           continue;
         }
         const min = Math.max(0, Math.round((new Date(a.expira_em) - agora) / 60000));
-        const temCod = await codigo(a.id);
         html.push(`<section class="card">
           <div class="topo"><span class="sessao">${esc(a.sessao)}</span><span class="chip pend">${hora(a.criado_em)} · expira em ${min} min</span></div>
           <h2>${esc(a.titulo)}</h2>
           ${txt ? `<p class="txt">${esc(txt).replace(/\n/g, '<br>')}</p>` : ''}
           ${sql ? `<details open><summary>Ver o SQL</summary><pre>${esc(sql)}</pre></details>` : ''}
           ${ctx ? `<p class="ctx">${esc(ctx)}</p>` : ''}
-          ${temCod ? '' : '<p class="aviso">Abra pela notificação para poder aprovar.</p>'}
           <div class="botoes"><button class="sim" data-id="${a.id}" data-d="aprovado">Aprovar</button><button class="nao" data-id="${a.id}" data-d="negado">Negar</button></div>
         </section>`);
       }
@@ -117,7 +132,9 @@
     (async () => {
       const conf = window.getSupabaseAgendaConfig ? window.getSupabaseAgendaConfig() : (window.AgendaSupabaseConfig || {});
       const { createClient } = await import(MODULE_URL);
-      sb = createClient(conf.url || 'https://uabpevnjfcwidbjscowq.supabase.co', conf.publishableKey || 'sb_publishable_SHH7EV0MT5grOTdCFM-V-w_FqPrtzPh',
+      URL_SB = conf.url || 'https://uabpevnjfcwidbjscowq.supabase.co';
+      CHAVE_PUB = conf.publishableKey || 'sb_publishable_SHH7EV0MT5grOTdCFM-V-w_FqPrtzPh';
+      sb = createClient(URL_SB, CHAVE_PUB,
         { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
       const { data } = await sb.auth.getSession();
       if (!data?.session) { location.replace('./?locked=1'); return; }
