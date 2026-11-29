@@ -16,9 +16,18 @@
     h1{font-size:20px;margin:0;font-weight:600}
     .sub{color:var(--muted);font-size:13px;margin:2px 0 0}
     .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:0 0 12px}
-    .card h2{font-size:16px;margin:0 0 4px}
-    .meta{color:var(--muted);font-size:12.5px;margin:0 0 8px}
-    pre{white-space:pre-wrap;word-break:break-word;background:#0c0f12;border-radius:10px;padding:10px;margin:0 0 12px;font:12.5px ui-monospace,Menlo,Consolas,monospace;max-height:260px;overflow:auto}
+    .topo{display:flex;align-items:center;gap:8px;margin:0 0 6px}
+    .sessao{font-weight:650;font-size:14px;color:#cfe3ff;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .chip{font-size:11.5px;padding:3px 8px;border-radius:999px;background:#2a313a;color:var(--muted);white-space:nowrap}
+    .chip.pend{background:#3a2f12;color:var(--warn)}.chip.ok{background:#12301f;color:#5fd39a}.chip.no{background:#3a1715;color:#ff8f86}
+    .card h2{font-size:17px;margin:0 0 8px;line-height:1.3}
+    .txt{margin:0 0 10px;line-height:1.45;color:#dfe4ea}
+    .ctx{margin:0 0 12px;color:var(--muted);font-size:13px;line-height:1.4}
+    details{margin:0 0 12px}summary{color:var(--muted);font-size:13px;cursor:pointer}
+    pre{white-space:pre-wrap;word-break:break-word;background:#0c0f12;border-radius:10px;padding:10px;margin:8px 0 0;font:12.5px ui-monospace,Menlo,Consolas,monospace;max-height:240px;overflow:auto}
+    .antigo{display:flex;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);font-size:13.5px}
+    .antigo span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    h3{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:22px 0 6px}
     .botoes{display:flex;gap:10px}
     button{flex:1;border:0;border-radius:12px;padding:14px;font-size:16px;font-weight:600;color:#fff;cursor:pointer}
     .sim{background:var(--ok)}.nao{background:var(--no)}
@@ -70,21 +79,35 @@
       const agora = Date.now();
       const pend = data.filter(a => a.status === 'pendente' && new Date(a.expira_em) > agora);
       $('estado').textContent = pend.length ? `${pend.length} esperando você` : 'Nada esperando aprovação';
-      const html = [];
+      const html = [], antigos = [];
+      const rotulo = { aprovado: ['ok', 'Aprovado'], negado: ['no', 'Negado'], expirado: ['', 'Expirou'], pendente: ['', 'Expirou'] };
       for (const a of data) {
         const aberto = a.status === 'pendente' && new Date(a.expira_em) > agora;
-        if (!aberto && !decididos.has(a.id) && agora - new Date(a.criado_em) > 6 * 3600e3) continue;
+        const partes = String(a.detalhe || '').split('\n\n');
+        const ctx = partes.filter(x => x.startsWith('Seu último pedido')).join(' ');
+        const sql = partes.filter(x => x.startsWith('SQL: ')).map(x => x.slice(5)).join('\n');
+        const txt = partes.filter(x => !x.startsWith('Seu último pedido') && !x.startsWith('SQL: ')).join('\n\n');
+        if (!aberto) {
+          if (agora - new Date(a.criado_em) < 24 * 3600e3) {
+            const [cls, nome] = decididos.has(a.id) ? ['ok', decididos.get(a.id)] : (rotulo[a.status] || ['', a.status]);
+            antigos.push(`<div class="antigo"><span>${esc(a.sessao)} · ${esc(a.titulo)}</span><span class="chip ${cls}">${esc(nome)} ${hora(a.decidido_em || a.criado_em)}</span></div>`);
+          }
+          continue;
+        }
         const min = Math.max(0, Math.round((new Date(a.expira_em) - agora) / 60000));
-        const temCod = aberto ? await codigo(a.id) : null;
-        html.push(`<section class="card"><h2>${esc(a.titulo)}</h2>
-          <p class="meta">${esc(a.sessao)} · ${hora(a.criado_em)}${aberto ? ` · expira em ${min} min` : ''}</p>
-          <pre>${esc(a.detalhe)}</pre>
-          ${aberto ? (temCod ? '' : '<p class="aviso">Abra pela notificação para poder aprovar.</p>') +
-            `<div class="botoes"><button class="sim" data-id="${a.id}" data-d="aprovado">Aprovar</button><button class="nao" data-id="${a.id}" data-d="negado">Negar</button></div>`
-            : `<p class="feito">${esc(decididos.get(a.id) || ({ aprovado: 'Aprovado', negado: 'Negado', expirado: 'Expirou (ficou para o terminal)', pendente: 'Expirou' }[a.status]))}</p>`}
+        const temCod = await codigo(a.id);
+        html.push(`<section class="card">
+          <div class="topo"><span class="sessao">${esc(a.sessao)}</span><span class="chip pend">${hora(a.criado_em)} · expira em ${min} min</span></div>
+          <h2>${esc(a.titulo)}</h2>
+          ${txt ? `<p class="txt">${esc(txt).replace(/\n/g, '<br>')}</p>` : ''}
+          ${sql ? `<details open><summary>Ver o SQL</summary><pre>${esc(sql)}</pre></details>` : ''}
+          ${ctx ? `<p class="ctx">${esc(ctx)}</p>` : ''}
+          ${temCod ? '' : '<p class="aviso">Abra pela notificação para poder aprovar.</p>'}
+          <div class="botoes"><button class="sim" data-id="${a.id}" data-d="aprovado">Aprovar</button><button class="nao" data-id="${a.id}" data-d="negado">Negar</button></div>
         </section>`);
       }
-      $('lista').innerHTML = html.join('') || '<p class="vazio">Quando uma sessão do Claude pedir aprovação, ela aparece aqui e o celular avisa.</p>';
+      if (antigos.length) html.push('<h3>Últimas 24 h</h3><div class="card" style="padding:0">' + antigos.join('') + '</div>');
+      $('lista').innerHTML = html.join('') || '<p class="vazio">Nada esperando. Quando uma sessão do Claude pedir aprovação, ela aparece aqui e o celular avisa.</p>';
       document.querySelectorAll('button[data-id]').forEach(b => b.addEventListener('click', () => {
         const par = [...document.querySelectorAll(`button[data-id="${b.dataset.id}"]`)];
         decidir(b.dataset.id, b.dataset.d, par);
