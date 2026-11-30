@@ -178,12 +178,19 @@
     function json(value){try{return JSON.parse(value)}catch(_){return null}}
     function id(){return `${Date.now()}-${Math.random().toString(36).slice(2,9)}`}
     function tagKey(value){const v=String(value||'').trim().toLowerCase();if(TAGS[v])return v;if(/work|trabalho|energisa/.test(v))return'trabalho';if(/casa|home/.test(v))return'casa';if(/faculdade|college|estudo/.test(v))return'faculdade';if(/saúde|saude|health/.test(v))return'saude';if(/finance|dinheiro/.test(v))return'financeiro';if(/pessoal|personal/.test(v))return'pessoal';return'outros'}
-    function normalise(item,index){if(!item||!item.text)return null;let date=item.date;if(!date&&item.day){const [d,m]=String(item.day).split('/').map(Number);if(d&&m)date=`2026-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;}if(!/^\d{4}-\d{2}-\d{2}$/.test(String(date||'')))return null;const reminder=Number.isFinite(Number(item.reminder))?Number(item.reminder):Number.isFinite(Number(item.alert))?Number(item.alert):-1;return{id:String(item.id||`task-${index}-${id()}`),text:String(item.text),date:String(date),time:/^\d{2}:\d{2}$/.test(String(item.time||''))?String(item.time):'',tag:tagKey(item.tag||item.category||item.calendar),reminder,done:Boolean(item.done),flag:item.flag==='verificar'?'verificar':''}}
+    function normalise(item,index){if(!item||!item.text)return null;let date=item.date;if(!date&&item.day){const [d,m]=String(item.day).split('/').map(Number);if(d&&m)date=`2026-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;}if(!/^\d{4}-\d{2}-\d{2}$/.test(String(date||'')))return null;const reminder=Number.isFinite(Number(item.reminder))?Number(item.reminder):Number.isFinite(Number(item.alert))?Number(item.alert):-1;return{id:String(item.id||`task-${index}-${id()}`),text:String(item.text),date:String(date),time:/^\d{2}:\d{2}$/.test(String(item.time||''))?String(item.time):'',tag:tagKey(item.tag||item.category||item.calendar),reminder,done:Boolean(item.done),flag:item.flag==='verificar'?'verificar':'',...(Number(item.syncRev)>0?{syncRev:Number(item.syncRev)}:{})}}
     function agendaUsername(){const profile=json(localStorage.getItem('agenda_app_profile_v1'))||{},config=json(localStorage.getItem('agenda_supabase_config_v1'))||{};return String(profile.username||config.username||'').trim().toLowerCase()}
     function isPrimaryAgenda(){return !agendaUsername()||agendaUsername()==='jalms2'}
     function prepareBlankWorkspace(){const config=json(localStorage.getItem('agenda_supabase_config_v1'))||{},owner=String(config.workspaceOwnerId||'');if(!owner||isPrimaryAgenda()||localStorage.getItem('agenda_local_workspace_owner_v1')===owner)return;const docs={agenda_lagares_v3:[],agenda_notas_v1:{},agenda_lagares_rules_v1:[],agenda_treino_logs_v1:{},agenda_treino_meta_v1:{},agenda_lagares_config_v1:{},agenda_lixeira_v1:[],agenda_historico_v1:[]};Object.entries(docs).forEach(([key,value])=>localStorage.setItem(key,JSON.stringify(value)));localStorage.setItem('agenda_local_workspace_owner_v1',owner)}
     function loadTasks(){prepareBlankWorkspace();const hasReal=a=>Array.isArray(a)&&a.some(t=>t&&t.text&&!/^(?:🏋|Treino [ABC])/.test(t.text));const saved=json(localStorage.getItem(TASK_KEY));const savedArr=Array.isArray(saved)?saved.map(normalise).filter(Boolean):null;if(!isPrimaryAgenda())return savedArr||[];if(hasReal(savedArr))return savedArr;const treino=(savedArr||[]).filter(t=>/^(?:🏋|Treino [ABC])/.test(t.text||''));const merge=arr=>{const conv=arr.map(normalise).filter(Boolean);if(!conv.some(t=>!/^(?:🏋|Treino [ABC])/.test(t.text)))return null;const m=conv.concat(treino.filter(tt=>!conv.some(c=>c.id===tt.id)));localStorage.setItem(TASK_KEY,JSON.stringify(m));return m;};for(const key of['agenda_profissional_iphone_v1','agenda_tasks']){const old=json(localStorage.getItem(key));if(Array.isArray(old)){const r=merge(old);if(r)return r;}}const pre=json(localStorage.getItem('agenda_lagares_backup_pre_sync_v1'));if(pre&&Array.isArray(pre.tarefas)){const r=merge(pre.tarefas);if(r)return r;}return savedArr||seed}
-    function save(){localStorage.setItem(TASK_KEY,JSON.stringify(tasks))}
+    // 30/11/2026: desde 28/11 o merge com o servidor respeita syncRev (o maior vence). Concluir/editar pelo app
+    // não carimbava syncRev e o normalise ainda apagava o que vinha do servidor: a cópia do servidor sempre vencia
+    // e a conclusão sumia. Agora: o que mudou desde a última leitura ganha syncRev = agora; o resto fica como está.
+    function _sigMapa(){return window.__agendaSigTarefa||(window.__agendaSigTarefa=new Map())} // sem TDZ: save() pode rodar antes desta linha
+    function _assinatura(t){return JSON.stringify([t.text,t.date,t.time,t.tag,t.reminder,!!t.done,t.flag||'',!!t.hidden])}
+    function _marcarBase(lista){const m=_sigMapa();m.clear();(lista||[]).forEach(t=>{if(t&&t.id!=null)m.set(String(t.id),_assinatura(t))})}
+    function save(){const agora=Date.now(),m=_sigMapa();for(const t of tasks||[]){if(!t||t.id==null)continue;const k=String(t.id),sg=_assinatura(t),antes=m.get(k);if(antes!==undefined&&antes!==sg)t.syncRev=agora;m.set(k,sg)}localStorage.setItem(TASK_KEY,JSON.stringify(tasks))}
+    try{_marcarBase(tasks)}catch(_){}
     // Dedup defensivo: colapsa tarefas idênticas (mesmo texto+data+hora+tag) que
     // versões antigas do app pudessem ter duplicado (ex.: tarefa compartilhada
     // recriada a cada sync sem a chave sharedFrom). Mantém uma cópia, preferindo
@@ -232,7 +239,7 @@
         const fresh=dedupeTasks(loadTasks(),false);
         const sig=fresh.map(t=>t&&t.id?(t.id+(t.done?'1':'0')):'').join('|');
         if(sig===_syncSig)return; // conjunto visível idêntico → não re-renderiza
-        _syncSig=sig;tasks=fresh;
+        _syncSig=sig;tasks=fresh;_marcarBase(tasks);
         _suppressAutoScroll=true;try{render()}finally{_suppressAutoScroll=false}
       }catch(_){}},150);
     });
