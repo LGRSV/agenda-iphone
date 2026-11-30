@@ -216,14 +216,19 @@
     $('arq').addEventListener('change', async e => { for (const f of [...e.target.files]) await anexar(f); });
     // 30/11/2026: arrastar e soltar arquivos em qualquer lugar da tela (manda um por vez, igual ao +)
     (() => {
-      const capa = $('soltar'); let n = 0;
+      // a moldura some sozinha 300 ms depois do último dragover: se soltar fora da página ou cancelar com Esc,
+      // o navegador não manda dragleave/drop e a contagem antiga deixava a moldura presa (30/11)
+      const capa = $('soltar'); let timer = 0;
       const temArquivo = e => [...(e.dataTransfer?.types || [])].includes('Files');
-      addEventListener('dragenter', e => { if (!temArquivo(e)) return; e.preventDefault(); n++; capa.classList.add('on'); });
-      addEventListener('dragover', e => { if (!temArquivo(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
-      addEventListener('dragleave', e => { if (!temArquivo(e)) return; n = Math.max(0, n - 1); if (!n) capa.classList.remove('on'); });
+      const esconder = () => { clearTimeout(timer); capa.classList.remove('on'); };
+      const mostrar = () => { capa.classList.add('on'); clearTimeout(timer); timer = setTimeout(esconder, 300); };
+      addEventListener('dragenter', e => { if (!temArquivo(e)) return; e.preventDefault(); mostrar(); });
+      addEventListener('dragover', e => { if (!temArquivo(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; mostrar(); });
+      addEventListener('dragleave', e => { if (!e.relatedTarget) esconder(); });
+      for (const ev of ['dragend', 'blur', 'mousedown', 'keydown']) addEventListener(ev, esconder);
       addEventListener('drop', async e => {
         if (!temArquivo(e)) return;
-        e.preventDefault(); n = 0; capa.classList.remove('on');
+        e.preventDefault(); esconder();
         const arqs = [...e.dataTransfer.files].filter(f => f.size > 0 || f.type);   // pasta arrastada vem sem tamanho e sem tipo
         if (!arqs.length) { alert('Arraste arquivos (pastas inteiras ainda não: compacte em .zip).'); return; }
         for (const f of arqs) await anexar(f);
