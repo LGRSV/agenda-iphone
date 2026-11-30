@@ -1,4 +1,4 @@
-const CACHE = 'agenda-lagares-v332-aprovacoes-visual';
+const CACHE = 'agenda-lagares-v333-acoes-notificacao';
 const EDIT_SCRIPT = '<script src="./edit-enhancement.js?v=4" defer><\/script>';
 const TREINO_SCRIPT = '<script src="./treino.js?v=15" defer><\/script>';
 const PAINEL_SCRIPT = '<script src="./painel.js?v=2" defer><\/script>';
@@ -161,7 +161,9 @@ self.addEventListener('push', event => {
     icon: './icon-192.png',
     badge: './icon-192.png',
     timestamp: Date.now(),
-    data: { url: data.url || './?alert=1', taskId: data.taskId || null, scheduledFor: data.scheduledFor || null }
+    // botões na notificação (onde o sistema mostrar; o iPhone pode ignorar): [{action, title}] + url de cada um em data.acoes
+    actions: Array.isArray(data.actions) ? data.actions.slice(0, 2) : undefined,
+    data: { url: data.url || './?alert=1', taskId: data.taskId || null, scheduledFor: data.scheduledFor || null, acoes: data.acoes || null }
   })));
 });
 
@@ -171,7 +173,8 @@ self.addEventListener('notificationclick', event => {
   // — ex.: https://lgrsv.github.io/agenda-iphone/ — e não contra a origin nua
   // (https://lgrsv.github.io/), que jogava o clique para a raiz do domínio → 404.
   const scope = self.registration.scope || self.location.href;
-  const alvo = new URL(event.notification.data?.url || './', scope);
+  const urlAcao = event.action && event.notification.data?.acoes ? event.notification.data.acoes[event.action] : null;
+  const alvo = new URL(urlAcao || event.notification.data?.url || './', scope);
   const taskId = event.notification.data?.taskId;
   if (taskId && !alvo.searchParams.has('task')) alvo.searchParams.set('task', String(taskId));
   const target = alvo.href;

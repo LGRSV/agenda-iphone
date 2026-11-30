@@ -139,6 +139,12 @@
       const { data } = await sb.auth.getSession();
       if (!data?.session) { location.replace('./?locked=1'); return; }
       await carregar();
+      // botão da notificação (Aprovar/Negar): já chega com id, código e decisão; decide sem mais toques
+      const dAuto = params.get('d'), idAuto = params.get('id');
+      if (idAuto && params.get('c') && (dAuto === 'aprovado' || dAuto === 'negado') && !decididos.has(idAuto)) {
+        history.replaceState(null, '', location.pathname);
+        await decidir(idAuto, dAuto, [...document.querySelectorAll(`button[data-id="${idAuto}"]`)]);
+      }
       setInterval(carregar, 5000);
     })();
   </script>
