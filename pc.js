@@ -23,9 +23,13 @@ function carregarIce() {
   iceProm = (async () => {
     try {
       const r = await Promise.race([sb.functions.invoke('pc-turn', { body: {} }), esperar(2500).then(() => ({ error: new Error('lento') }))]);
-      const lista = r?.data?.iceServers;
+      let lista = r?.data?.iceServers, turn = !!r?.data?.turn;
+      if (!turn) {   // 30/11/2026: a chave TURN fica só no PC; pede a ele credenciais de 1 h pela tabela de sinal
+        const doPc = await icePeloPc().catch(() => null);
+        if (doPc?.turn && doPc.iceServers?.length) { lista = doPc.iceServers; turn = true; }
+      }
       if (Array.isArray(lista) && lista.length) {
-        iceTurn = !!r.data.turn;
+        iceTurn = turn;
         setTimeout(() => { iceProm = null; }, 30 * 60 * 1000);   // credenciais valem 1 h: renova a cada 30 min
         return lista;
       }
@@ -34,6 +38,18 @@ function carregarIce() {
     return ICE_STUN;
   })();
   return iceProm;
+}
+
+async function icePeloPc() {
+  const { data: s, error } = await sb.from('pc_remoto_sinal').insert({ oferta: 'ice?' }).select('id').single();
+  if (error) throw error;
+  const fim = Date.now() + 5000;
+  while (Date.now() < fim) {
+    await esperar(300);
+    const { data } = await sb.from('pc_remoto_sinal').select('resposta').eq('id', s.id).maybeSingle();
+    if (data?.resposta) return JSON.parse(data.resposta);
+  }
+  return null;
 }
 
 async function iniciar() {
