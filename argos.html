@@ -37,6 +37,9 @@
     .envio.erro .barra i{background:var(--red)}
     @keyframes listras{to{background-position:22px 0}}
     @media (prefers-reduced-motion:reduce){.barra i{transition:none}.barra i::after{animation:none}}
+    /* 30/11/2026: arrastar arquivos para a tela (computador) */
+    .soltar{position:fixed;inset:10px;z-index:50;display:none;align-items:center;justify-content:center;border:3px dashed #22c55e;border-radius:18px;background:rgba(10,20,14,.78);color:#eafff1;font:700 20px/1.3 system-ui,sans-serif;text-align:center;pointer-events:none;padding:24px}
+    .soltar.on{display:flex}
   </style>
 </head>
 <body>
@@ -45,7 +48,8 @@
     <div><h1>Casa</h1><p class="sub" id="sub">Mandar arquivos e falar com o PC de casa</p></div>
   </header>
   <main class="lista" id="lista"><div class="vazio" id="vazio">Carregando…</div></main>
-  <div class="dica">Toque no + para mandar arquivos de até 20 GB. Eles chegam no PC de casa e vão para o seu Google Drive (pasta "Casa - recebidos"). Deixe esta tela aberta até terminar.</div>
+  <div class="soltar" id="soltar">Solte aqui para mandar ao PC de casa</div>
+  <div class="dica">Toque no + (ou arraste os arquivos para esta tela) para mandar arquivos de até 20 GB. Eles chegam no PC de casa e vão para o seu Google Drive (pasta "Casa - recebidos"). Deixe esta tela aberta até terminar.</div>
   <input type="file" id="arq" multiple hidden>
   <form id="form"><button type="button" class="clip" id="clip" aria-label="Anexar arquivo">+</button><textarea id="txt" rows="1" placeholder="Escreva para o PC de casa…" autocomplete="off"></textarea><button id="btn">Enviar</button></form>
   <script src="./supabase-project-config.js?v=1"></script>
@@ -210,6 +214,21 @@
     }
     $('clip').addEventListener('click', () => { $('arq').value = ''; $('arq').click(); });
     $('arq').addEventListener('change', async e => { for (const f of [...e.target.files]) await anexar(f); });
+    // 30/11/2026: arrastar e soltar arquivos em qualquer lugar da tela (manda um por vez, igual ao +)
+    (() => {
+      const capa = $('soltar'); let n = 0;
+      const temArquivo = e => [...(e.dataTransfer?.types || [])].includes('Files');
+      addEventListener('dragenter', e => { if (!temArquivo(e)) return; e.preventDefault(); n++; capa.classList.add('on'); });
+      addEventListener('dragover', e => { if (!temArquivo(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+      addEventListener('dragleave', e => { if (!temArquivo(e)) return; n = Math.max(0, n - 1); if (!n) capa.classList.remove('on'); });
+      addEventListener('drop', async e => {
+        if (!temArquivo(e)) return;
+        e.preventDefault(); n = 0; capa.classList.remove('on');
+        const arqs = [...e.dataTransfer.files].filter(f => f.size > 0 || f.type);   // pasta arrastada vem sem tamanho e sem tipo
+        if (!arqs.length) { alert('Arraste arquivos (pastas inteiras ainda não: compacte em .zip).'); return; }
+        for (const f of arqs) await anexar(f);
+      });
+    })();
     addEventListener('beforeunload', e => { if (lista.querySelector('.envio:not(.ok):not(.erro)')) { e.preventDefault(); e.returnValue = ''; } });
 
     const txt = $('txt'), btn = $('btn');
