@@ -142,6 +142,18 @@
   let errosSeguidos = [];   // timestamps de POSITION_UNAVAILABLE (code 2) recentes
   let fixesGrosseiros = 0;  // fixes seguidos com precisão > 1 km ("Localização Precisa" desligada)
 
+  // 30/11/2026: computador não rastreia. No navegador do PC a posição vem do IP/Wi-Fi, não do GPS:
+  // o PC do trabalho ficou "na Energisa" de 06/11 a 30/11 sem nunca sair e concluiu tarefas pelo João.
+  function ehMovel() {
+    try {
+      if (window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) return true;
+      const ua = String((typeof navigator !== 'undefined' && navigator.userAgent) || '');
+      if (!ua) return true; // sem UA (testes/ambiente desconhecido): não bloqueia
+      if (/iPhone|iPad|iPod|Android|Mobile/i.test(ua)) return true;
+      return /Macintosh/.test(ua) && Number(navigator.maxTouchPoints) > 1; // iPad em modo "desktop"
+    } catch (_) { return true; }
+  }
+  const MSG_PC = 'A localização só funciona no celular: no computador ela vem da internet e erra o lugar.';
   function dev() {
     if (state.dev) return state.dev;
     const cfg = json(localStorage.getItem(SYNC_CFG) || '{}', {});
@@ -212,7 +224,7 @@
       v.ultimoDentro = Math.max(v.ultimoDentro || 0, ts); // senão a próxima saída cairia antes da reabertura
       if (opts.afirmada) { v.afirmada = true; v.afirmadaEm = ts; }
     } else {
-      v = { id: novoId(), dev: d, lugarId: lugar.id, nome: lugar.nome, chegada: ts, saida: null, estChegada: !!opts.estimada, estSaida: false, atualizadoEm: Date.now() };
+      v = { id: novoId(), dev: d, lugarId: lugar.id, nome: lugar.nome, chegada: ts, saida: null, estChegada: !!opts.estimada, estSaida: false, movel: ehMovel(), atualizadoEm: Date.now() };
       // conta logada que registrou: o auto-concluir aceita visitas de outro aparelho da MESMA conta
       try { const u = window.SupabaseAgenda && window.SupabaseAgenda.getUser && window.SupabaseAgenda.getUser(); if (u && u.id) v.uid = String(u.id); } catch (_) {}
       if (opts.estimada && opts.chegadaMin != null) v.chegadaMin = Math.min(opts.chegadaMin, ts);
@@ -506,6 +518,7 @@
   }
 
   function ativar() {
+    if (!ehMovel()) { state.permissao = 'computador'; salvarState(true); return Promise.resolve({ ok: false, msg: MSG_PC }); }
     if (!('geolocation' in navigator)) { state.permissao = 'indisponivel'; salvarState(true); return Promise.resolve({ ok: false, msg: 'Este aparelho não oferece geolocalização ao navegador.' }); }
     state.ativo = true; salvarState(true); emitir('status');
     return new Promise(res => {
@@ -867,6 +880,18 @@
       state.owner = owner; salvarState(true);
     }
     carregar(); dev();
+    if (!ehMovel()) {
+      // computador: desliga o rastreio e descarta a visita que ficou aberta neste aparelho
+      const d = dev(); let mudou = false;
+      for (const v of visitas) {
+        if (v.saida == null && !v.descartada && (v.dev || d) === d) {
+          v.saida = Math.max(v.chegada, v.ultimoDentro || v.chegada); v.descartada = true; v.motivo = 'computador'; v.atualizadoEm = Date.now(); mudou = true;
+        }
+      }
+      if (mudou) salvarVisitas();
+      if (state.ativo) { pararWatch(); state.ativo = false; state.eco = null; }
+      state.permissao = 'computador'; salvarState(true);
+    }
     if (!montarUI()) {
       let n = 0; const t = setInterval(() => { n += 1; if (montarUI() || n > 40) clearInterval(t); }, 250);
     }

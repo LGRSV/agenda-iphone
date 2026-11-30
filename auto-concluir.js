@@ -68,7 +68,10 @@
   // prefere a que está aberta. Aparelho: este, ou outro da mesma conta (uid).
   function presenca(lugar, jan, agora, visitas, dev, uid) {
     const hora = jan.hora == null ? jan.ini : jan.hora;
-    const ok = (visitas || []).filter(v => v && !v.descartada && v.lugarId === lugar.id &&
+    // 30/11/2026: visita de computador (movel === false) não conta; visita antiga sem essa marca que segue
+    // "aberta" há mais de 20 h também não (o PC do trabalho ficou aberto na Energisa de 06/11 a 30/11).
+    const ok = (visitas || []).filter(v => v && !v.descartada && v.lugarId === lugar.id && v.movel !== false &&
+      (v.movel === true || v.saida != null || v.chegada >= jan.ini - 20 * 3600 * 1000) &&
       (!dev || !v.dev || v.dev === dev || (!!uid && v.uid === uid)) &&
       v.chegada <= Math.min(jan.fim, agora) &&
       (v.chegada >= jan.ini || (agora >= hora && (v.saida == null ? agora : v.saida) >= hora)));
