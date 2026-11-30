@@ -145,7 +145,12 @@ function pintarMsgs(rolar) {
   const box = el('msgs'), perto = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
   const c = chats.find(x => x.jid === atual) || {};
   let ult = '', html = temMais ? '<button class="mais" id="mais" type="button">Carregar mensagens anteriores</button>' : '', antes = null;
+  // 30/11/2026: some com a cópia 'app-…' quando a mesma mensagem enviada também veio da ponte (id real)
+  const reais = msgs.filter(x => x.de_mim && !String(x.id).startsWith('app-'));
+  const copia = x => x.de_mim && String(x.id).startsWith('app-') &&
+    reais.some(r => (r.texto || '').trim() === (x.texto || '').trim() && Math.abs(new Date(r.ts) - new Date(x.ts)) < 180000);
   for (const x of msgs) {
+    if (copia(x)) continue;
     const d = dia(x.ts);
     if (d !== ult) { html += `<div class="day"><span>${esc(d)}</span></div>`; ult = d; antes = null; }
     const quem = x.de_mim ? 'eu' : (x.remetente || 'ele');
