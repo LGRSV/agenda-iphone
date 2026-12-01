@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#111418">
+  <meta name="app-page" content="aprovar.html">
+  <title>Aprovações</title>
+  <style>
+    :root{color-scheme:dark;--bg:#111418;--card:#1b2027;--line:#2a313a;--text:#eef1f4;--muted:#93a0ad;--ok:#1f9d6b;--no:#c2453d;--warn:#d9a441}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--text);font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
+      padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 24px)}
+    header{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+    header a{color:var(--muted);text-decoration:none;font-size:26px;line-height:1;padding:4px 8px}
+    h1{font-size:20px;margin:0;font-weight:600}
+    .sub{color:var(--muted);font-size:13px;margin:2px 0 0}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:0 0 12px}
+    .topo{display:flex;align-items:center;gap:8px;margin:0 0 6px}
+    .sessao{font-weight:650;font-size:14px;color:#cfe3ff;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .chip{font-size:11.5px;padding:3px 8px;border-radius:999px;background:#2a313a;color:var(--muted);white-space:nowrap}
+    .chip.pend{background:#3a2f12;color:var(--warn)}.chip.ok{background:#12301f;color:#5fd39a}.chip.no{background:#3a1715;color:#ff8f86}
+    .card h2{font-size:17px;margin:0 0 8px;line-height:1.3}
+    .txt{margin:0 0 10px;line-height:1.45;color:#dfe4ea}
+    .ctx{margin:0 0 12px;color:var(--muted);font-size:13px;line-height:1.4}
+    details{margin:0 0 12px}summary{color:var(--muted);font-size:13px;cursor:pointer}
+    pre{white-space:pre-wrap;word-break:break-word;background:#0c0f12;border-radius:10px;padding:10px;margin:8px 0 0;font:12.5px ui-monospace,Menlo,Consolas,monospace;max-height:240px;overflow:auto}
+    .antigo{display:flex;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);font-size:13.5px}
+    .antigo span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    h3{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:22px 0 6px}
+    .botoes{display:flex;gap:10px}
+    button{flex:1;border:0;border-radius:12px;padding:14px;font-size:16px;font-weight:600;color:#fff;cursor:pointer}
+    .sim{background:var(--ok)}.nao{background:var(--no)}
+    button:disabled{opacity:.45}
+    .aviso{color:var(--warn);font-size:13px;margin:0 0 10px}
+    .feito{color:var(--muted);font-size:13.5px}
+    .vazio{color:var(--muted);text-align:center;padding:40px 10px}
+  </style>
+  <script>(function(){try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||!/^sb-.*-auth-token$/.test(k))continue;var r=JSON.parse(localStorage.getItem(k)||'null'),s=r&&(r.currentSession||r.session||r);if(s&&(s.refresh_token||s.access_token))return;}}catch(_){}location.replace('./?locked=1');})();</script>
+</head>
+<body>
+  <header>
+    <a href="./" aria-label="Voltar para a agenda">&lsaquo;</a>
+    <div><h1>Aprovações do Claude</h1><p class="sub" id="estado">Carregando…</p></div>
+  </header>
+  <main id="lista"></main>
+  <script src="./supabase-project-config.js?v=1"></script>
+  <script type="module">
+    const MODULE_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
+    const $ = id => document.getElementById(id);
+    const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const hora = ts => new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const params = new URLSearchParams(location.search);
+    const decididos = new Map();
+    let sb, URL_SB, CHAVE_PUB;
+
+    // o código de uso único chega na notificação (link) ou fica guardado pelo service worker quando o push chega
+    async function codigo(id) {
+      if (params.get('id') === id && params.get('c')) return params.get('c');
+      try { const r = await (await caches.open('jarvis-aprov')).match('./aprov/' + id); if (r) return await r.text(); } catch (_) {}
+      return null;
+    }
+
+    async function decidir(id, decisao, btns) {
+      btns.forEach(b => b.disabled = true);
+      let data, error;
+      const c = await codigo(id);
+      if (c) {
+        ({ data, error } = await sb.rpc('jarvis_aprov_decidir', { p_id: id, p_decisao: decisao, p_codigo: c }));
+      } else {
+        // aberto pela aba do app (sem a notificação): decide com o login; o servidor sela a decisão
+        try {
+          const { data: ses } = await sb.auth.getSession();
+          const tok = ses?.session?.access_token;
+          if (!tok) throw new Error('faça login de novo');
+          const r = await fetch(URL_SB + '/functions/v1/jarvis-aprovar', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', apikey: CHAVE_PUB, Authorization: 'Bearer ' + tok },
+            body: JSON.stringify({ acao: 'decidir', id, decisao }),
+          });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(j.erro || ('erro ' + r.status));
+          data = j.resultado;
+        } catch (e) { error = e; }
+      }
+      if (error) { alert('Não deu: ' + error.message); btns.forEach(b => b.disabled = false); return; }
+      decididos.set(id, data === 'indisponivel' ? 'Esse pedido já expirou ou foi respondido.' : (data === 'aprovado' ? 'Aprovado. A sessão continua sozinha.' : 'Negado.'));
+      try { (await caches.open('jarvis-aprov')).delete('./aprov/' + id); } catch (_) {}
+      carregar();
+    }
+
+    async function carregar() {
+      const { data, error } = await sb.from('jarvis_aprovacoes').select('id,sessao,tipo,titulo,detalhe,status,criado_em,expira_em')
+        .order('criado_em', { ascending: false }).limit(15);
+      if (error) { $('estado').textContent = 'Erro: ' + error.message; return; }
+      const agora = Date.now();
+      const pend = data.filter(a => a.status === 'pendente' && new Date(a.expira_em) > agora);
+      $('estado').textContent = pend.length ? `${pend.length} esperando você` : 'Nada esperando aprovação';
+      const html = [], antigos = [];
+      const rotulo = { aprovado: ['ok', 'Aprovado'], negado: ['no', 'Negado'], expirado: ['', 'Expirou'], pendente: ['', 'Expirou'] };
+      for (const a of data) {
+        const aberto = a.status === 'pendente' && new Date(a.expira_em) > agora;
+        const partes = String(a.detalhe || '').split('\n\n');
+        const ctx = partes.filter(x => x.startsWith('Seu último pedido')).join(' ');
+        const sql = partes.filter(x => x.startsWith('SQL: ')).map(x => x.slice(5)).join('\n');
+        const txt = partes.filter(x => !x.startsWith('Seu último pedido') && !x.startsWith('SQL: ')).join('\n\n');
+        if (!aberto) {
+          if (agora - new Date(a.criado_em) < 24 * 3600e3) {
+            const [cls, nome] = decididos.has(a.id) ? ['ok', decididos.get(a.id)] : (rotulo[a.status] || ['', a.status]);
+            antigos.push(`<div class="antigo"><span>${esc(a.sessao)} · ${esc(a.titulo)}</span><span class="chip ${cls}">${esc(nome)} ${hora(a.decidido_em || a.criado_em)}</span></div>`);
+          }
+          continue;
+        }
+        const min = Math.max(0, Math.round((new Date(a.expira_em) - agora) / 60000));
+        html.push(`<section class="card">
+          <div class="topo"><span class="sessao">${esc(a.sessao)}</span><span class="chip pend">${hora(a.criado_em)} · expira em ${min} min</span></div>
+          <h2>${esc(a.titulo)}</h2>
+          ${txt ? `<p class="txt">${esc(txt).replace(/\n/g, '<br>')}</p>` : ''}
+          ${sql ? `<details open><summary>Ver o SQL</summary><pre>${esc(sql)}</pre></details>` : ''}
+          ${ctx ? `<p class="ctx">${esc(ctx)}</p>` : ''}
+          <div class="botoes"><button class="sim" data-id="${a.id}" data-d="aprovado">Aprovar</button><button class="nao" data-id="${a.id}" data-d="negado">Negar</button></div>
+        </section>`);
+      }
+      if (antigos.length) html.push('<h3>Últimas 24 h</h3><div class="card" style="padding:0">' + antigos.join('') + '</div>');
+      $('lista').innerHTML = html.join('') || '<p class="vazio">Nada esperando. Quando uma sessão do Claude pedir aprovação, ela aparece aqui e o celular avisa.</p>';
+      document.querySelectorAll('button[data-id]').forEach(b => b.addEventListener('click', () => {
+        const par = [...document.querySelectorAll(`button[data-id="${b.dataset.id}"]`)];
+        decidir(b.dataset.id, b.dataset.d, par);
+      }));
+    }
+
+    (async () => {
+      const conf = window.getSupabaseAgendaConfig ? window.getSupabaseAgendaConfig() : (window.AgendaSupabaseConfig || {});
+      const { createClient } = await import(MODULE_URL);
+      URL_SB = conf.url || 'https://uabpevnjfcwidbjscowq.supabase.co';
+      CHAVE_PUB = conf.publishableKey || 'sb_publishable_SHH7EV0MT5grOTdCFM-V-w_FqPrtzPh';
+      sb = createClient(URL_SB, CHAVE_PUB,
+        { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+      const { data } = await sb.auth.getSession();
+      if (!data?.session) { location.replace('./?locked=1'); return; }
+      await carregar();
+      // botão da notificação (Aprovar/Negar): já chega com id, código e decisão; decide sem mais toques
+      const dAuto = params.get('d'), idAuto = params.get('id');
+      if (idAuto && params.get('c') && (dAuto === 'aprovado' || dAuto === 'negado') && !decididos.has(idAuto)) {
+        history.replaceState(null, '', location.pathname);
+        await decidir(idAuto, dAuto, [...document.querySelectorAll(`button[data-id="${idAuto}"]`)]);
+      }
+      setInterval(carregar, 5000);
+    })();
+  </script>
+</body>
+</html>

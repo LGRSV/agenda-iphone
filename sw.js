@@ -1,4 +1,4 @@
-const CACHE = 'agenda-lagares-v322-simulador-fechamento-2026';
+const CACHE = 'agenda-lagares-v334-simulador-fechamento-2026';
 const EDIT_SCRIPT = '<script src="./edit-enhancement.js?v=4" defer><\/script>';
 const TREINO_SCRIPT = '<script src="./treino.js?v=15" defer><\/script>';
 const PAINEL_SCRIPT = '<script src="./painel.js?v=2" defer><\/script>';
@@ -73,7 +73,9 @@ self.addEventListener('fetch', event => {
       const isRotas = new URL(request.url).pathname.endsWith('/rotas.html');
       // simulador-falha-trafos.html é uma página independente (sem login nem scripts da agenda)
       const isSimuladorTrafos = new URL(request.url).pathname.endsWith('/simulador-falha-trafos.html');
-      const isAuxPage = isSimuladorTrafos || isMapa || isCerebro || isRotas || isFinance || isGame || isTraining || isInvest || isCarteira || isTreinoAna || isImportar || isEquip || isMarket;
+      // aprovar.html (aprovações do Claude) carrega só o que precisa
+      const isAprovar = new URL(request.url).pathname.endsWith('/aprovar.html');
+      const isAuxPage = isAprovar || isSimuladorTrafos || isMapa || isCerebro || isRotas || isFinance || isGame || isTraining || isInvest || isCarteira || isTreinoAna || isImportar || isEquip || isMarket;
       // A agenda principal tem links para financeiro.html e gamificacao.html no menu,
       // então o teste por conteúdo acima a confundia com uma página auxiliar e o
       // Web Push nunca era carregado (só o aviso antigo, que funciona com o app aberto).
@@ -148,15 +150,21 @@ self.addEventListener('push', event => {
   let data = { title: 'Lembrete da Agenda', body: 'Você tem uma tarefa agendada.' };
   try { data = { ...data, ...(event.data ? event.data.json() : {}) }; }
   catch (_) { if (event.data) data.body = event.data.text(); }
-  event.waitUntil(self.registration.showNotification(data.title, {
+  // aprovação do Claude: guarda o código de uso único para a aba Aprovações (aprovar.html) aprovar sem o link
+  const guardar = data.aprov && data.aprov.id && data.aprov.c
+    ? caches.open('jarvis-aprov').then(c => c.put('./aprov/' + data.aprov.id, new Response(String(data.aprov.c)))).catch(() => {})
+    : Promise.resolve();
+  event.waitUntil(guardar.then(() => self.registration.showNotification(data.title, {
     body: data.body,
     tag: data.tag || 'agenda-alerta',
     renotify: true,
     icon: './icon-192.png',
     badge: './icon-192.png',
     timestamp: Date.now(),
-    data: { url: data.url || './?alert=1', taskId: data.taskId || null, scheduledFor: data.scheduledFor || null }
-  }));
+    // botões na notificação (onde o sistema mostrar; o iPhone pode ignorar): [{action, title}] + url de cada um em data.acoes
+    actions: Array.isArray(data.actions) ? data.actions.slice(0, 2) : undefined,
+    data: { url: data.url || './?alert=1', taskId: data.taskId || null, scheduledFor: data.scheduledFor || null, acoes: data.acoes || null }
+  })));
 });
 
 self.addEventListener('notificationclick', event => {
@@ -165,7 +173,8 @@ self.addEventListener('notificationclick', event => {
   // — ex.: https://lgrsv.github.io/agenda-iphone/ — e não contra a origin nua
   // (https://lgrsv.github.io/), que jogava o clique para a raiz do domínio → 404.
   const scope = self.registration.scope || self.location.href;
-  const alvo = new URL(event.notification.data?.url || './', scope);
+  const urlAcao = event.action && event.notification.data?.acoes ? event.notification.data.acoes[event.action] : null;
+  const alvo = new URL(urlAcao || event.notification.data?.url || './', scope);
   const taskId = event.notification.data?.taskId;
   if (taskId && !alvo.searchParams.has('task')) alvo.searchParams.set('task', String(taskId));
   const target = alvo.href;

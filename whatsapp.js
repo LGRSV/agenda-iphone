@@ -14,13 +14,23 @@ const dia = ts => {
 };
 const quando = ts => { const d = new Date(ts); return d.toDateString() === new Date().toDateString() ? hora(ts) : dia(ts); };
 const inicial = n => (String(n || '?').trim()[0] || '?').toUpperCase();
+const dur = s => { s = Math.max(0, Math.round(Number(s) || 0)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const ROTULO = { image: '📷 Foto', audio: '🎤 Áudio', video: '🎬 Vídeo (abra no celular)', document: '📄 Documento' };
 
 let sb, uid, chats = [], atual = null, msgs = [], saidas = new Map(), urls = new Map(), filtro = 'tudo', temMais = false;
 const LOTE = 80;
 const CORES = ['#00a884', '#53bdeb', '#ff7aa2', '#ffbc38', '#a5b337', '#e26ab6', '#7f66ff', '#06cf9c', '#ff8c5a', '#5ba2f2'];
 const corDe = s => { let h = 0; for (const ch of String(s || '')) h = (h * 31 + ch.codePointAt(0)) >>> 0; return CORES[h % CORES.length]; };
-const avatar = (el2, c) => { el2.textContent = inicial(c.nome); el2.style.background = corDe(c.jid); };
+const fotoDe = c => c && c.avatar && urls.get(c.avatar);
+const avHTML = c => { const f = fotoDe(c); return f ? `<img src="${esc(f)}" alt="" loading="lazy">` : (c.grupo ? '👥' : esc(inicial(c.nome))); };
+const avatar = (el2, c) => { el2.innerHTML = avHTML(c); el2.style.background = fotoDe(c) ? 'transparent' : corDe(c.jid); };
+async function assinarAvatares(lista) {   // 30/11/2026: fotos de perfil (bucket privado, URL assinada por 12 h)
+  const faltam = [...new Set(lista.filter(c => c.avatar && !urls.has(c.avatar)).map(c => c.avatar))];
+  for (let i = 0; i < faltam.length; i += 100) {
+    const { data } = await sb.storage.from('whatsapp-midia').createSignedUrls(faltam.slice(i, i + 100), 43200);
+    (data || []).forEach(d => { if (d.signedUrl) urls.set(d.path, d.signedUrl); });
+  }
+}
 
 async function iniciar() {
   const conf = cfg.url ? cfg : (window.getSupabaseAgendaConfig ? window.getSupabaseAgendaConfig() : {});
@@ -55,6 +65,7 @@ async function carregarChats() {
   if (error) { el('chats').innerHTML = `<div class="vazio">Erro ao carregar: ${esc(error.message)}</div>`; return; }
   chats = data || [];
   pintarChats();
+  assinarAvatares(chats).then(pintarChats).catch(() => {});
 }
 
 function pintarChats() {
@@ -67,7 +78,7 @@ function pintarChats() {
     .sort((a, b) => String(b.ultima_ts).localeCompare(String(a.ultima_ts)));
   el('chats').innerHTML = lista.length ? lista.map(c => `
     <div class="chat${atual === c.jid ? ' on' : ''}" data-jid="${esc(c.jid)}">
-      <div class="av" style="background:${corDe(c.jid)}">${c.grupo ? '👥' : esc(inicial(c.nome))}</div>
+      <div class="av" style="background:${fotoDe(c) ? 'transparent' : corDe(c.jid)}">${avHTML(c)}</div>
       <div class="ci"><div class="l1"><b>${esc(c.nome || c.jid.split('@')[0])}</b><time>${c.ultima_ts ? quando(c.ultima_ts) : ''}</time></div>
       <div class="pv">${esc(c.ultima_previa || '')}</div></div>
     </div>`).join('') + `<div class="rodape">${lista.length} conversa(s) · últimos 30 dias</div>`
@@ -79,7 +90,7 @@ async function abrir(jid, mexerHash = true) {
   const c = chats.find(x => x.jid === jid) || { jid, nome: jid.split('@')[0] };
   el('wrap').classList.add('aberto');
   el('cnome').textContent = c.nome || jid.split('@')[0];
-  avatar(el('cav'), c); if (c.grupo) el('cav').textContent = '👥';
+  avatar(el('cav'), c);
   el('cpane').classList.add('ativo');
   el('csub').textContent = c.grupo ? 'Grupo' : jid.split('@')[0];
   el('txt').disabled = false; el('enviar').disabled = false;
@@ -109,7 +120,7 @@ function corpo(x) {
   const u = x.midia_caminho && urls.get(x.midia_caminho);
   let midia = '';
   if (x.midia_tipo === 'image') midia = u ? `<img src="${esc(u)}" loading="lazy" alt="Foto">` : `<span class="tag">📷 Foto (carregando no PC…)</span>`;
-  else if (x.midia_tipo === 'audio') midia = u ? `<audio controls preload="none" src="${esc(u)}"></audio>` : `<span class="tag">🎤 Áudio${x.midia_seg ? ' ' + x.midia_seg + 's' : ''} (carregando no PC…)</span>`;
+  else if (x.midia_tipo === 'audio') midia = u ? `<div class="voz" data-src="${esc(u)}"><button type="button" class="vplay" aria-label="Tocar áudio">▶</button><div class="vbar"><i></i></div><span class="vt">${dur(x.midia_seg)}</span></div>` : `<span class="tag">🎤 Áudio${x.midia_seg ? ' ' + dur(x.midia_seg) : ''} (carregando no PC…)</span>`;
   else if (x.midia_tipo) midia = `<span class="tag">${esc(ROTULO[x.midia_tipo] || x.midia_tipo)}</span>`;
   if (!u && (x.midia_tipo === 'image' || x.midia_tipo === 'audio') && Date.now() - new Date(x.ts) > 7 * 864e5)
     midia = `<span class="tag">${x.midia_tipo === 'image' ? '📷 Foto' : '🎤 Áudio'} (mais de 7 dias: abra no celular)</span>`;
@@ -134,7 +145,12 @@ function pintarMsgs(rolar) {
   const box = el('msgs'), perto = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
   const c = chats.find(x => x.jid === atual) || {};
   let ult = '', html = temMais ? '<button class="mais" id="mais" type="button">Carregar mensagens anteriores</button>' : '', antes = null;
+  // 30/11/2026: some com a cópia 'app-…' quando a mesma mensagem enviada também veio da ponte (id real)
+  const reais = msgs.filter(x => x.de_mim && !String(x.id).startsWith('app-'));
+  const copia = x => x.de_mim && String(x.id).startsWith('app-') &&
+    reais.some(r => (r.texto || '').trim() === (x.texto || '').trim() && Math.abs(new Date(r.ts) - new Date(x.ts)) < 180000);
   for (const x of msgs) {
+    if (copia(x)) continue;
     const d = dia(x.ts);
     if (d !== ult) { html += `<div class="day"><span>${esc(d)}</span></div>`; ult = d; antes = null; }
     const quem = x.de_mim ? 'eu' : (x.remetente || 'ele');
@@ -157,7 +173,7 @@ async function conferir() {   // busca só o que chegou depois da última mensag
   try {
     const ultChat = chats.reduce((m, c) => (String(c.ultima_ts) > m ? String(c.ultima_ts) : m), '');
     const { data: cs } = await sb.from('whatsapp_chats').select('*').gt('ultima_ts', ultChat || '1970-01-01');
-    if (cs?.length) { for (const c of cs) { const i = chats.findIndex(x => x.jid === c.jid); if (i >= 0) chats[i] = c; else chats.unshift(c); } pintarChats(); }
+    if (cs?.length) { for (const c of cs) { const i = chats.findIndex(x => x.jid === c.jid); if (i >= 0) chats[i] = c; else chats.unshift(c); } await assinarAvatares(cs); pintarChats(); }
     if (atual) {
       const jid = atual, ultMsg = msgs.length ? msgs[msgs.length - 1].ts : '1970-01-01';
       const { data: ms } = await sb.from('whatsapp_mensagens').select('*').eq('chat_jid', jid).gt('ts', ultMsg).order('ts');
@@ -173,7 +189,7 @@ function ouvir() {
   sb.channel('whatsapp-' + uid)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'whatsapp_chats', filter: `owner_id=eq.${uid}` }, ({ new: c, eventType }) => {
       if (eventType === 'DELETE') { chats = chats.filter(x => x.jid !== (c?.jid)); }
-      else if (c?.jid) { const i = chats.findIndex(x => x.jid === c.jid); if (i >= 0) chats[i] = c; else chats.unshift(c); }
+      else if (c?.jid) { const i = chats.findIndex(x => x.jid === c.jid); if (i >= 0) chats[i] = c; else chats.unshift(c); if (c.avatar && !urls.has(c.avatar)) assinarAvatares([c]).then(() => { pintarChats(); if (c.jid === atual) avatar(el('cav'), c); }); }
       pintarChats(); status();
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'whatsapp_mensagens', filter: `owner_id=eq.${uid}` }, async ({ new: x }) => {
@@ -200,6 +216,23 @@ el('voltar').addEventListener('click', () => history.back());
 window.addEventListener('popstate', () => { if (!location.hash.includes('chat=')) { el('wrap').classList.remove('aberto'); el('cpane').classList.remove('ativo'); atual = null; pintarChats(); } });
 el('msgs').addEventListener('click', e => { const img = e.target.closest('img'); if (img) { el('zoom').querySelector('img').src = img.src; el('zoom').classList.add('on'); } });
 el('zoom').addEventListener('click', () => el('zoom').classList.remove('on'));
+// player de voz: um áudio por vez; a barra anda com o tempo e dá para tocar na barra para pular
+let tocando = null;
+el('msgs').addEventListener('click', e => {
+  const v = e.target.closest('.voz'); if (!v) return;
+  if (!v._a) {
+    const a = v._a = new Audio(v.dataset.src); a.preload = 'auto';
+    const bar = v.querySelector('.vbar i'), vt = v.querySelector('.vt'), btn = v.querySelector('.vplay'), total = vt.textContent;
+    a.addEventListener('timeupdate', () => { if (a.duration) bar.style.width = (100 * a.currentTime / a.duration) + '%'; vt.textContent = dur(a.currentTime); });
+    a.addEventListener('play', () => { btn.textContent = '❚❚'; v.classList.add('on'); });
+    a.addEventListener('pause', () => { btn.textContent = '▶'; v.classList.remove('on'); });
+    a.addEventListener('ended', () => { bar.style.width = '0%'; vt.textContent = a.duration ? dur(a.duration) : total; tocando = null; });
+    a.addEventListener('error', () => { vt.textContent = 'erro'; });
+  }
+  const a = v._a;
+  if (e.target.closest('.vbar') && a.duration) { const r = v.querySelector('.vbar').getBoundingClientRect(); a.currentTime = a.duration * Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); if (a.paused) a.play(); return; }
+  if (a.paused) { if (tocando && tocando !== a) tocando.pause(); tocando = a; a.play().catch(() => {}); } else a.pause();
+});
 const txt = el('txt');
 txt.addEventListener('input', () => { txt.style.height = 'auto'; txt.style.height = Math.min(txt.scrollHeight, 120) + 'px'; el('enviar').classList.toggle('pronto', !!txt.value.trim()); });
 txt.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && window.matchMedia('(min-width:820px)').matches) { e.preventDefault(); el('form').requestSubmit(); } });
