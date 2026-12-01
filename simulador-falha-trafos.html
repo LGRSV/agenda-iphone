@@ -97,6 +97,11 @@ h2{font-size:20px;font-weight:700;letter-spacing:.01em;margin:30px 0 10px}
 .c-val,.c-mlbl{font-weight:600;stroke:var(--card);stroke-width:3.5px;stroke-linejoin:round;paint-order:stroke}
 .c-val{fill:var(--label)}.c-mlbl{fill:var(--orangeT)}
 .c-lbl{transition:opacity .15s}
+.c-selo rect{stroke-width:1.5px;fill:var(--card)}.c-selo text{font-weight:700}
+.c-selo-otimo rect,.c-selo-alvo rect{stroke:var(--green)}.c-selo-otimo text,.c-selo-alvo text{fill:var(--greenT)}
+.c-selo-minimo rect{stroke:var(--orange)}.c-selo-minimo text{fill:var(--orangeT)}
+.c-selo-abaixo rect{stroke:var(--red)}.c-selo-abaixo text{fill:var(--redT)}
+.scrubbing .c-selo{opacity:.12}
 .scrubbing .c-lbl{opacity:.12}
 .c-rule{stroke:var(--label3);stroke-width:1.5}
 .c-tip rect{fill:var(--card2)}
@@ -547,7 +552,7 @@ if (typeof module !== 'undefined') module.exports = { calcular: calcular, calcul
   }
 
   /* series: [{v:[...], tracejado}] ; a primeira é a principal (verde), a tracejada é a meta (laranja) */
-  function desenhar(el, series){
+  function desenhar(el, series, selo){
     var W = Math.max(300, Math.round(el.getBoundingClientRect().width || 720)), estreito = W < 520;
     var ladoALado = window.matchMedia && matchMedia('(min-width:1280px)').matches;
     /* o gráfico é a prioridade: usa a altura da tela quando está ao lado da planilha */
@@ -609,6 +614,16 @@ if (typeof module !== 'undefined') module.exports = { calcular: calcular, calcul
            (mostra && metaS ? '<text class="c-lbl c-mlbl rot-meta" x="' + x(i).toFixed(1) + '" y="' + (y(m) + (metaAcima ? yAcima : yAbaixo)).toFixed(1) + '" text-anchor="middle" font-size="' + fsr + '">' + rotulo(m) + '</text>' : '') +
            '<text class="c-axis" x="' + x(i).toFixed(1) + '" y="' + (H - fs * 0.8).toFixed(1) + '" text-anchor="middle" font-size="' + (estreito ? 9 : Math.max(11, fs * 0.85)) + '">' + MESES[i] + '</text>';
     });
+    /* selo do fechamento do ano (só 2026): etiqueta da faixa colada no percentual de dezembro */
+    if (selo){
+      var tD = princ[11], metaA = metaS && metaS.v[11] > tD, lbY = y(tD) + (metaA ? fsr * 1.7 : -fsr * 0.85);
+      var ph = Math.round(fsr * 1.5), pw = Math.round(selo.t.length * fsr * 0.62 + 14);
+      var cy = metaA ? lbY + fsr * 1.15 + ph / 2 : lbY - fsr * 1.15 - ph / 2;
+      if (cy - ph / 2 < 1) cy = lbY + fsr * 1.15 + ph / 2 + (metaA ? 0 : fsr * 0.3);   /* sem espaço em cima: vai para baixo do número */
+      var px = Math.min(W - pw / 2 - 2, x(11));
+      s += '<g class="c-selo c-selo-' + selo.c + '"><rect x="' + (px - pw / 2).toFixed(1) + '" y="' + (cy - ph / 2).toFixed(1) + '" width="' + pw + '" height="' + ph + '" rx="' + (ph / 2).toFixed(1) + '"/>' +
+           '<text x="' + px.toFixed(1) + '" y="' + (cy + fsr * 0.36).toFixed(1) + '" text-anchor="middle" font-size="' + (fsr * 0.92).toFixed(1) + '">' + selo.t + '</text></g>';
+    }
     s += '<g class="c-scrub"></g>';
     el.innerHTML = s;
     el._geo = { W: W, H: H, T: T, B: B, fs: fs, raio: raio, x0: L + ins, esp: espac, x: x, y: y, series: series };
@@ -728,7 +743,7 @@ if (typeof module !== 'undefined') module.exports = { calcular: calcular, calcul
     $('k26Real25').textContent = fmtN(a.tot25);
     $('fx26').innerHTML = 'Em dezembro, com os números atuais: <b>(' + fmtN(a.tot26 - dados.real[11]) + ' + ' + fmtN(dados.real[11]) + ') ÷ ' + fmtN(a.parqueFim) + ' × 100 = ' + fmtP(a.taxaAno) + '</b>';
     CEN.forEach(atualizarCen);
-    if (aba === '2026') desenhar($('chart26'), [{ v: a.taxa }, { v: TAXA26_META.map(function(t){ return t / 100; }), tracejado: true }]);
+    if (aba === '2026') desenhar($('chart26'), [{ v: a.taxa }, { v: TAXA26_META.map(function(t){ return t / 100; }), tracejado: true }], { t: fe.textContent, c: fx });
   }
 
   function mostrarAba(nova){
