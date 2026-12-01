@@ -80,6 +80,7 @@ h2{font-size:20px;font-weight:700;letter-spacing:.01em;margin:30px 0 10px}
 .card.main b{color:var(--greenT)}
 .card .ex{display:block;color:var(--label2);font-size:12px;margin-top:4px;line-height:1.3}
 .pill{display:inline-block;margin-top:8px;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;line-height:1.35;background:var(--fill3);color:var(--label2)}
+.pill.med{background:var(--orangeBg);color:var(--orangeT)}
 .pill.ruim{background:var(--redBg);color:var(--redT)}.pill.bom{background:var(--greenBg);color:var(--greenT)}
 .pill:empty{display:none}
 
@@ -153,6 +154,9 @@ tr.taxa td,tr.taxa td:first-child{background:var(--greenBg)}
 tr.taxa td,tr.taxa .rt{color:var(--greenT);font-weight:700}
 tr.taxa td{font-size:15px}
 tr.inf td,tr.inf .rt{color:var(--orangeT);font-weight:600}
+tr.fech td{padding-top:4px;padding-bottom:6px;vertical-align:middle}
+tr.fech .pill{margin:0;white-space:nowrap;font-size:11px;padding:3px 7px}
+tr.fech .rt small{display:block;font-weight:500;font-size:10px;color:var(--label2);line-height:1.25;margin-top:2px}
 tr.dif td{color:var(--label2);font-weight:600;font-size:13px}
 tr.dif td.pos{color:var(--redT)}tr.dif td.neg{color:var(--greenT)}
 td input{width:66px;font:inherit;font-size:16px;font-variant-numeric:tabular-nums;text-align:center;border:0;border-radius:8px;padding:7px 4px;-webkit-appearance:none;appearance:none;transition:box-shadow .15s,background-color .2s}
@@ -381,6 +385,12 @@ var PADRAO = {
 };
 /* Meta de taxa de falha de 2026, mês a mês (em %) */
 var TAXA26_META = [2.55,2.53,2.51,2.49,2.48,2.47,2.45,2.45,2.40,2.39,2.37,2.37];
+/* Faixas do fechamento do ano (taxa em %, quanto menor melhor): Ótimo 2,25 · Alvo 2,37 · Mínimo 2,49 */
+var FAIXAS26 = { otimo: 2.25, alvo: 2.37, minimo: 2.49 };
+function faixa26(taxaPct){
+  var t = Math.round(taxaPct * 100) / 100;
+  return t <= FAIXAS26.otimo ? 'otimo' : t <= FAIXAS26.alvo ? 'alvo' : t <= FAIXAS26.minimo ? 'minimo' : 'abaixo';
+}
 function soma(v, de, ate){ var s = 0; for (var i = de; i <= ate; i++) s += v[i]; return s; }
 function calcular(d, adjFc, adjInst){
   var kf = 1 + (adjFc || 0) / 100, ki = 1 + (adjInst || 0) / 100;
@@ -415,7 +425,7 @@ function calcular2026(d){
   return { taxa: taxa, tot25: soma(d.real25, 0, 11), tot26: soma(d.real, 0, 11),
            parqueFim: d.parque[11], taxaAno: taxa[11] };
 }
-if (typeof module !== 'undefined') module.exports = { calcular: calcular, calcular2026: calcular2026, ajustarParque: ajustarParque, PADRAO: PADRAO, MESES: MESES, TAXA26_META: TAXA26_META };
+if (typeof module !== 'undefined') module.exports = { calcular: calcular, calcular2026: calcular2026, ajustarParque: ajustarParque, PADRAO: PADRAO, MESES: MESES, TAXA26_META: TAXA26_META, faixa26: faixa26, FAIXAS26: FAIXAS26 };
 </script>
 
 <script id="tela">
@@ -522,7 +532,8 @@ if (typeof module !== 'undefined') module.exports = { calcular: calcular, calcul
       grupo('g-r', 'Resultado') +
       linhaCalc('TAXA 2026', 'taxa', 'x26') +
       linhaCalc('META 2026', 'inf', 'm26') +
-      linhaCalc('DIFERENÇA PARA A META', 'dif', 'd26') + '</tbody>';
+      linhaCalc('DIFERENÇA PARA A META', 'dif', 'd26') +
+      '<tr class="fech">' + rot('FECHAMENTO DO ANO<small>Mín. 2,49% · Alvo 2,37% · Ótimo 2,25%</small>') + MESES.map(function(_, i){ return i === 11 ? '<td><span class="pill" id="f26"></span></td>' : '<td></td>'; }).join('') + '<td class="tot"></td></tr></tbody>';
   }
 
   /* eixo com valores redondos (passos de 0,01 / 0,02 / 0,05 / 0,1 ... ponto percentual) */
@@ -708,6 +719,10 @@ if (typeof module !== 'undefined') module.exports = { calcular: calcular, calcul
     var dDez = dif[11], metaDez = $('m2611').textContent, absDez = Math.abs(dDez).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     $('k26Meta').textContent = dDez > 0 ? absDez + ' p.p. acima da meta de ' + metaDez : dDez < 0 ? absDez + ' p.p. abaixo da meta de ' + metaDez : 'Na meta de ' + metaDez;
     $('k26Meta').className = 'pill ' + (dDez > 0 ? 'ruim' : 'bom');
+    var fx = faixa26(Math.round(a.taxa[11] * 10000) / 100), fe = $('f26');
+    fe.textContent = { otimo: 'Ótimo', alvo: 'Alvo', minimo: 'Mínimo', abaixo: 'Abaixo' }[fx];
+    fe.className = 'pill ' + (fx === 'otimo' || fx === 'alvo' ? 'bom' : fx === 'minimo' ? 'med' : 'ruim');
+    fe.title = 'Taxa de dezembro ' + fmtP(a.taxa[11]) + ' · Mínimo 2,49% · Alvo 2,37% · Ótimo 2,25% (quanto menor, melhor)';
     $('k26Falhas').textContent = fmtN(a.tot26);
     $('k26Parque').textContent = fmtN(a.parqueFim);
     $('k26Real25').textContent = fmtN(a.tot25);

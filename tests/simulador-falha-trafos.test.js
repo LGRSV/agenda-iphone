@@ -9,7 +9,7 @@ const html = fs.readFileSync(__dirname + '/../simulador-falha-trafos.html', 'utf
 const codigo = html.match(/<script id="logica">([\s\S]*?)<\/script>/)[1];
 const ctx = { module: { exports: {} } };
 vm.runInNewContext(codigo, ctx);
-const { calcular, calcular2026, ajustarParque, PADRAO, TAXA26_META } = ctx.module.exports;
+const { calcular, calcular2026, ajustarParque, PADRAO, TAXA26_META, faixa26 } = ctx.module.exports;
 let passo = 0; const ok = msg => console.log(`${++passo} ok: ${msg}`);
 const perto = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a} vs ${b}`);
 
@@ -89,3 +89,7 @@ assert.deepStrictEqual([e1[0], e1[1], e1[2]], [1548, -1215, 171]); ok('parque di
 const e2 = Array.from(ajustarParque(PADRAO.parque[11], Array.from(PADRAO.inst), 11, 96000));
 assert.strictEqual(e2[11], 397); assert.deepStrictEqual(e2.slice(0, 11), Array.from(PADRAO.inst).slice(0, 11)); ok('parque digitado: dezembro só muda a instalação de dezembro (96.000 => 397)');
 const orig = Array.from(PADRAO.inst); ajustarParque(PADRAO.parque[11], orig, 3, 1); assert.deepStrictEqual(orig, Array.from(PADRAO.inst)); ok('parque digitado: a função não altera a lista original');
+// ---- fechamento do ano 2026: Mínimo 2,49 · Alvo 2,37 · Ótimo 2,25 (quanto menor, melhor)
+assert.deepStrictEqual([2.25, 2.37, 2.49, 2.50, 2.20, 2.39, 2.495, 2.256].map(faixa26), ['otimo', 'alvo', 'minimo', 'abaixo', 'otimo', 'minimo', 'abaixo', 'alvo']);
+ok('fechamento 2026: faixas nos limites (2,25 ótimo; 2,37 alvo; 2,49 mínimo; acima disso abaixo do mínimo)');
+const dez26 = calcular2026(PADRAO).taxa[11]; assert.strictEqual(faixa26(Math.round(dez26 * 10000) / 100), 'minimo'); ok('fechamento 2026: dezembro com os dados atuais (2,39%) fica na faixa Mínimo');
