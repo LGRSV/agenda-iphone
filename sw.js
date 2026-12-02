@@ -1,4 +1,4 @@
-const CACHE = 'agenda-lagares-v343-simulador-sem-frase-2027';
+const CACHE = 'agenda-lagares-v344-simulador-sem-titulos-e-frases';
 const EDIT_SCRIPT = '<script src="./edit-enhancement.js?v=4" defer><\/script>';
 const TREINO_SCRIPT = '<script src="./treino.js?v=15" defer><\/script>';
 const PAINEL_SCRIPT = '<script src="./painel.js?v=2" defer><\/script>';
