@@ -50,6 +50,7 @@ button{font:inherit;cursor:pointer;-webkit-appearance:none;appearance:none}
 h1{font-size:34px;line-height:1.12;font-weight:700;letter-spacing:.01em;margin:0}
 .headr{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .sub{color:var(--label2);font-size:15px;margin:8px 0 18px;max-width:72ch}
+.sub:empty{display:none}
 
 /* controle segmentado */
 .tabs{position:relative;display:grid;grid-template-columns:repeat(3,1fr);width:300px;max-width:100%;padding:2px;border-radius:9px;background:var(--seg)}
@@ -321,7 +322,7 @@ td input.erro,body.destrav td input.erro{box-shadow:0 0 0 2px var(--red)}
 </section>
 
 <section id="aba2027">
-<p class="sub">Como deve ficar a taxa de falha em 2027, mês a mês. Mexa nos números azuis ou nas barras de ajuste e veja o gráfico mudar.</p>
+<p class="sub"></p>
 <div class="layout">
  <div class="col-vis">
   <div class="cards">
