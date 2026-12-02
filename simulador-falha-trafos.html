@@ -172,8 +172,8 @@ td input.ed{color:var(--blueT);background:var(--blueBg);font-weight:600}
 td input.ed:focus{outline:none;box-shadow:0 0 0 2px var(--blue)}
 td input.fx{color:var(--label);background:transparent;cursor:default}
 td input.fx:focus{outline:none}
-body.destrav td input.fx{background:var(--fill3);box-shadow:inset 0 0 0 1px var(--orange);cursor:text}
-body.destrav td input.fx:focus{box-shadow:0 0 0 2px var(--orange)}
+body.destrav td input.fx:not(.lk){background:var(--fill3);box-shadow:inset 0 0 0 1px var(--orange);cursor:text}
+body.destrav td input.fx:not(.lk):focus{box-shadow:0 0 0 2px var(--orange)}
 td input.erro,body.destrav td input.erro{box-shadow:0 0 0 2px var(--red)}
 
 /* fórmula */
@@ -469,7 +469,7 @@ if (typeof module !== 'undefined') module.exports = { calcular: calcular, calcul
     if (!st) return;
     Object.keys(st.ed || {}).forEach(function(c){
       var p = c.split(':'), k = p[0], i = +p[1], v = st.ed[c];
-      if (CAMPOS.indexOf(k) >= 0 && i >= 0 && i < 12 && typeof v === 'number' && isFinite(v) && (v >= 0 || k.indexOf('inst') === 0)) dados[k][i] = v;
+      if (k !== 'real25' && CAMPOS.indexOf(k) >= 0 && i >= 0 && i < 12 && typeof v === 'number' && isFinite(v) && (v >= 0 || k.indexOf('inst') === 0)) dados[k][i] = v;
     });
     if (isFinite(st.adjFc)) AJ[''].f = limite50(st.adjFc);
     if (isFinite(st.adjInst)) AJ[''].i = limite50(st.adjInst);
@@ -506,7 +506,7 @@ if (typeof module !== 'undefined') module.exports = { calcular: calcular, calcul
   function rot(titulo){ return '<td><div class="rt">' + titulo + '</div></td>'; }
   function linhaInput(titulo, chave, tipo){
     var tds = dados[chave].map(function(v, i){
-      return '<td><input type="text" inputmode="numeric" class="' + tipo + '"' + (tipo === 'fx' ? ' readonly' : '') + ' data-k="' + chave + '" data-i="' + i + '" value="' + fmtN(v) + '" aria-label="' + titulo + ' ' + MESES[i] + '"></td>';
+      return '<td><input type="text" inputmode="numeric" class="' + tipo + (chave === 'real25' ? ' lk' : '') + '"' + (tipo === 'fx' ? ' readonly' : '') + ' data-k="' + chave + '" data-i="' + i + '" value="' + fmtN(v) + '" aria-label="' + titulo + ' ' + MESES[i] + '"></td>';
     }).join('');
     return '<tr>' + rot(titulo) + tds + '<td class="tot" data-tot="' + chave + '"></td></tr>';
   }
@@ -759,7 +759,7 @@ if (typeof module !== 'undefined') module.exports = { calcular: calcular, calcul
   }
   function destravar(sim){
     document.body.classList.toggle('destrav', sim);
-    document.querySelectorAll('td input.fx').forEach(function(el){ el.readOnly = !sim; });
+    document.querySelectorAll('td input.fx:not(.lk)').forEach(function(el){ el.readOnly = !sim; });   /* REAL 2025 nunca se edita */
     $('travaTxt').textContent = sim ? 'Travar dados históricos' : 'Editar dados históricos';
     $('trava').classList.toggle('on', sim); $('trava').setAttribute('aria-pressed', sim);
   }
