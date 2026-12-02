@@ -211,7 +211,7 @@ td input.erro,body.destrav td input.erro{box-shadow:0 0 0 2px var(--red)}
   padding:calc(env(safe-area-inset-top) + 8px) max(16px,env(safe-area-inset-right)) 8px max(16px,env(safe-area-inset-left));
   background:var(--material);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px)}
 .cards + .chartwrap{margin-top:2px}
-.col-plan h2:first-child{margin-top:22px}
+.col-plan > .leg:first-child{margin-top:14px}
 .col-plan .formula h2:first-child{margin-top:30px}
 /* computador: planilha à esquerda, cartões + gráfico + cenários à direita, tudo na mesma tela */
 @media (min-width:1280px){
@@ -220,7 +220,7 @@ td input.erro,body.destrav td input.erro{box-shadow:0 0 0 2px var(--red)}
   .layout{display:grid;grid-template-columns:minmax(790px,1fr) minmax(380px,1.15fr);gap:24px;align-items:start}
   .col-plan{grid-column:1;grid-row:1;min-width:0}
   .col-vis{display:block;grid-column:2;grid-row:1;min-width:0}
-  .col-plan h2:first-child{margin-top:0}
+  .col-plan > .leg:first-child{margin-top:0}
   .chartwrap{position:static;margin:10px 0 0;padding:0;background:transparent;-webkit-backdrop-filter:none;backdrop-filter:none}
   .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
   .card{padding:10px 14px 11px}.card b{font-size:23px;margin-top:4px}
@@ -300,7 +300,6 @@ td input.erro,body.destrav td input.erro{box-shadow:0 0 0 2px var(--red)}
   </div>
  </div>
  <div class="col-plan">
-  <h2>Os números por trás</h2>
   <p class="leg"><span><i class="sw f"></i>Histórico (não muda)</span><span><i class="sw r"></i>Resultado calculado</span></p>
   <div class="tw"><table id="tab26"></table></div>
   <div class="formula">
@@ -355,7 +354,6 @@ td input.erro,body.destrav td input.erro{box-shadow:0 0 0 2px var(--red)}
   </div>
  </div>
  <div class="col-plan">
-  <h2>Os números por trás</h2>
   <p class="leg"><span><i class="sw f"></i>Histórico (não muda)</span><span><i class="sw e"></i>Você pode alterar</span><span><i class="sw r"></i>Resultado calculado</span></p>
   <div class="tw"><table id="tab"></table></div>
   <div class="formula">
@@ -451,7 +449,7 @@ if (typeof module !== 'undefined') module.exports = { calcular: calcular, calcul
   /* cenários de 2027: o original e a V2 (cada um com suas previsões, instalações e barras de ajuste) */
   var CEN = [ { s: '', ab: '2027', nome: '2027', fc: 'fc', inst: 'inst' }, { s: '_v2', ab: '2027v2', nome: '2027 V2', fc: 'fc2', inst: 'inst2' } ];
   var ABAS = ['2026', '2027', '2027v2'];
-  var TXT_SUB_V2 = 'Mesmo cenário da aba 2027, mas com o parque instalado da V2. Mexa nos números azuis ou nas barras de ajuste e veja o gráfico mudar.';
+  var TXT_SUB_V2 = '';   /* o dono pediu para apagar a frase de abertura */
   var AJ = ajZero(), parqueCalc = { '': [], '_v2': [] };
   var dados = clone(PADRAO), aba = '2027';
   function ajZero(){ return { '': { f: 0, i: 0 }, '_v2': { f: 0, i: 0 } }; }
