@@ -95,6 +95,8 @@ async function conectarVideo(limite) {
     if (h.length) tr.setCodecPreferences([...h, ...cs.filter(c => !/h264/i.test(c.mimeType))]);
   } catch (_) { }
   dc = pc.createDataChannel('controle', { ordered: true });
+  dc.onopen = () => enviar({ t: 'telas' });   // 04/12/2026: o PC diz quantas telas tem (a 2ª é o monitor virtual)
+  dc.onmessage = e => { try { const m = JSON.parse(e.data); if (m.t === 'telas') mostrarTelas(m); } catch (_) { } };
   pc.ontrack = e => {
     const v = el('video');
     v.srcObject = e.streams[0] || new MediaStream([e.track]);
@@ -134,6 +136,7 @@ async function conectarVideo(limite) {
 function fechar() {
   try { dc?.close(); pc?.close(); } catch (_) { }
   pc = null; dc = null; video = false;
+  const tb = document.getElementById('telas'); if (tb) tb.hidden = true;   // em modo foto só existe a tela principal
 }
 
 function medirFps() {
@@ -316,6 +319,29 @@ function escolherModo(m) {
   el('modos').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.modo === m));
 }
 el('modos').addEventListener('click', e => { const b = e.target.closest('[data-modo]'); if (b) escolherModo(b.dataset.modo); });
+
+// Segunda tela (04/12/2026): o PC tem um monitor virtual à direita da tela principal. Escolher "Tela 2" mostra e
+// controla só ela, e com "Tela cheia" o celular/notebook vira um segundo monitor do PC.
+function mostrarTelas(m) {
+  const box = el('telas');
+  const lista = m.lista || [];
+  box.hidden = lista.length < 2;
+  box.innerHTML = lista.map(t => `<button data-tela="${t.n}" class="${t.n === m.atual ? 'on' : ''}" title="${t.w}×${t.h}${t.principal ? ' (principal)' : ''}">Tela ${t.n + 1}</button>`).join('');
+}
+el('telas').addEventListener('click', e => {
+  const b = e.target.closest('[data-tela]'); if (!b) return;
+  enviar({ t: 'tela', n: Number(b.dataset.tela) });
+});
+function telaCheia(ligar) {   // esconde cabeçalho e barras; no iPhone (sem API de tela cheia) vale só o modo da página
+  document.body.classList.toggle('cheia', ligar);
+  if (ligar && !document.fullscreenElement) {
+    (document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }) || Promise.resolve()).catch(() => { });
+    try { screen.orientation?.lock?.('landscape').catch(() => { }); } catch (_) { }
+  } else if (!ligar && document.fullscreenElement) document.exitFullscreen?.();
+}
+el('cheia').addEventListener('click', () => telaCheia(true));
+el('sairCheia').addEventListener('click', () => telaCheia(false));
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) document.body.classList.remove('cheia'); });
 
 document.querySelector('.barra').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
