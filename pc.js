@@ -95,7 +95,7 @@ async function conectarVideo(limite) {
     if (h.length) tr.setCodecPreferences([...h, ...cs.filter(c => !/h264/i.test(c.mimeType))]);
   } catch (_) { }
   dc = pc.createDataChannel('controle', { ordered: true });
-  dc.onopen = () => enviar({ t: 'telas' });   // 04/12/2026: o PC diz quantas telas tem (a 2ª é o monitor virtual)
+  dc.onopen = () => { enviar({ t: 'telas' }); setTimeout(() => { if (el('telas').hidden) enviar({ t: 'telas' }); }, 2000); };   // 04/12/2026: o PC diz quantas telas tem (a 2ª é o monitor virtual)
   dc.onmessage = e => { try { const m = JSON.parse(e.data); if (m.t === 'telas') mostrarTelas(m); } catch (_) { } };
   pc.ontrack = e => {
     const v = el('video');
