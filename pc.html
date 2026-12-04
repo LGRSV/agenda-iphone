@@ -30,7 +30,7 @@
     .digitar input{flex:1;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--soft);outline:none}
     .digitar button{border:0;border-radius:12px;background:var(--green);color:#063;font-weight:800;padding:0 16px;cursor:pointer}
     .head{flex-wrap:wrap}.telas{display:flex;gap:4px;flex:0 0 auto}.telas button,#cheia{border:1px solid var(--line);background:var(--soft);border-radius:10px;padding:7px 10px;cursor:pointer;white-space:nowrap}
-    .telas button.on{background:var(--green);color:#063;border-color:var(--green);font-weight:700}
+    .telas a.tela-link{border:1px solid var(--line);background:var(--soft);border-radius:10px;padding:7px 10px;color:var(--text);text-decoration:none;white-space:nowrap}.telas button.on{background:var(--green);color:#063;border-color:var(--green);font-weight:700}
     body.cheia{padding-top:0}body.cheia .head,body.cheia .barra,body.cheia .digitar{display:none}
     .sair-cheia{position:fixed;top:6px;right:6px;z-index:5;border:1px solid var(--line);background:rgba(28,30,35,.55);color:var(--text);border-radius:10px;padding:4px 9px;font-size:13px;cursor:pointer;opacity:.35}
     .sair-cheia:hover{opacity:1}body:not(.cheia) .sair-cheia{display:none}
@@ -59,6 +59,6 @@
   </nav>
   <form class="digitar" id="form"><input id="txt" placeholder="Digitar no PC…" autocomplete="off" autocapitalize="off"><button>Enviar</button></form>
   <script src="./supabase-project-config.js?v=1"></script>
-  <script type="module" src="./pc.js?v=9"></script>
+  <script type="module" src="./pc.js?v=10"></script>
 </body>
 </html>

@@ -8,6 +8,8 @@ const cfg = (window.AgendaSupabaseConfig || window.SUPABASE_AGENDA_CONFIG || {})
 const el = id => document.getElementById(id);
 const esperar = ms => new Promise(r => setTimeout(r, ms));
 const lim = v => Math.min(1, Math.max(0, v));
+// 04/12/2026: cada tela é um link e uma conexão própria (pc.html = Tela 1, pc.html?tela=2 = Tela 2), abertas juntas.
+const TELA_N = Math.max(1, parseInt(new URLSearchParams(location.search).get('tela'), 10) || 1);
 
 let sb, uid, url, key, modo = 'clique', ultimoXY = { x: 0.5, y: 0.5 };
 let pc = null, dc = null, video = false, fps = 0;          // modo vídeo
@@ -62,6 +64,7 @@ async function iniciar() {
   uid = data?.session?.user?.id;
   if (!uid) { location.replace('./?locked=1'); return; }
   setInterval(status, 4000);
+  if (TELA_N > 1) { document.title = `PC remoto · Tela ${TELA_N}`; document.querySelector('.head h1').textContent = `PC remoto · Tela ${TELA_N}`; }
   el('vazio').textContent = 'Abrindo a tela do PC…';
   modoFoto();       // imagem já na primeira volta
   carregarIce();    // credenciais TURN já a caminho
@@ -114,7 +117,7 @@ async function conectarVideo(limite) {
     const t = setTimeout(ok, iceTurn ? 2000 : 1200);
     pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); ok(); } });
   });
-  const { data: s, error } = await sb.from('pc_remoto_sinal').insert({ oferta: pc.localDescription.sdp }).select('id').single();
+  const { data: s, error } = await sb.from('pc_remoto_sinal').insert({ oferta: (TELA_N > 1 ? `tela:${TELA_N}\n` : '') + pc.localDescription.sdp }).select('id').single();
   if (error) throw error;
   let resposta = '';
   while (!resposta && restante() > 0) {   // o PC responde em ~1,5 s
@@ -154,7 +157,7 @@ function medirFps() {
 
 // ---------------------------------------------------------------- modo foto (reserva)
 function modoFoto() {
-  if (foto) return;
+  if (foto || TELA_N > 1) return;   // a foto de reserva só existe da Tela 1
   foto = true;
   manterAtivo(); clearInterval(timerAtivo); timerAtivo = setInterval(manterAtivo, 20000);
   quadros();
@@ -326,12 +329,11 @@ function mostrarTelas(m) {
   const box = el('telas');
   const lista = m.lista || [];
   box.hidden = lista.length < 2;
-  box.innerHTML = lista.map(t => `<button data-tela="${t.n}" class="${t.n === m.atual ? 'on' : ''}" title="${t.w}×${t.h}${t.principal ? ' (principal)' : ''}">Tela ${t.n + 1}</button>`).join('');
+  // cada tela abre em outra janela/aba com conexão própria (as duas ficam ao vivo juntas)
+  box.innerHTML = lista.map(t => t.n === m.atual
+    ? `<button type="button" class="on" title="${t.w}×${t.h}${t.principal ? ' (principal)' : ''}">Tela ${t.n + 1}</button>`
+    : `<a class="tela-link" href="./pc.html${t.n ? `?tela=${t.n + 1}` : ''}" target="pc-tela-${t.n + 1}" title="Abrir a Tela ${t.n + 1} em outra janela (${t.w}×${t.h})">Tela ${t.n + 1} ↗</a>`).join('');
 }
-el('telas').addEventListener('click', e => {
-  const b = e.target.closest('[data-tela]'); if (!b) return;
-  enviar({ t: 'tela', n: Number(b.dataset.tela) });
-});
 function telaCheia(ligar) {   // esconde cabeçalho e barras; no iPhone (sem API de tela cheia) vale só o modo da página
   document.body.classList.toggle('cheia', ligar);
   if (ligar && !document.fullscreenElement) {
