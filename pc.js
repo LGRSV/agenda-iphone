@@ -99,7 +99,7 @@ async function conectarVideo(limite) {
   } catch (_) { }
   dc = pc.createDataChannel('controle', { ordered: true });
   dc.onopen = () => { enviar({ t: 'telas' }); setTimeout(() => { if (el('telas').hidden) enviar({ t: 'telas' }); }, 2000); };   // 04/12/2026: o PC diz quantas telas tem (a 2ª é o monitor virtual)
-  dc.onmessage = e => { try { const m = JSON.parse(e.data); if (m.t === 'telas') mostrarTelas(m); } catch (_) { } };
+  dc.onmessage = e => { try { const m = JSON.parse(e.data); if (m.t === 'telas') mostrarTelas(m); else if (m.t === 'aviso') aviso(m.texto); } catch (_) { } };
   pc.ontrack = e => {
     const v = el('video');
     v.srcObject = e.streams[0] || new MediaStream([e.track]);
@@ -209,12 +209,16 @@ function enviar(m) {
   else if (m.t === 'text') sb.from('pc_remoto_comandos').insert({ tipo: 'texto', valor: m.s }).then(() => { });
 }
 
-function posicao(e, alvo) {   // ponto tocado → coordenada 0–1 da tela do PC (desconta as faixas pretas do vídeo)
+function posicao(e, alvo, livre) {   // ponto tocado → coordenada 0–1 da tela do PC (desconta as faixas pretas do vídeo)
   const r = alvo.getBoundingClientRect();
   const vw = alvo.videoWidth || alvo.naturalWidth || 16, vh = alvo.videoHeight || alvo.naturalHeight || 9;
   const s = Math.min(r.width / vw, r.height / vh), w = vw * s, h = vh * s;
-  return { x: lim((e.clientX - r.left - (r.width - w) / 2) / w), y: lim((e.clientY - r.top - (r.height - h) / 2) / h) };
+  const x = (e.clientX - r.left - (r.width - w) / 2) / w, y = (e.clientY - r.top - (r.height - h) / 2) / h;
+  // 04/12/2026: arrastando com o mouse, passa da borda (até -1 ou 2) e o PC leva o cursor para a tela vizinha
+  if (livre) return { x: Math.min(2, Math.max(-1, x)), y: Math.min(2, Math.max(-1, y)) };
+  return { x: lim(x), y: lim(y) };
 }
+let mouseApertado = false;
 
 function marcar(cx, cy) {
   const m = el('marca'); m.style.left = cx + 'px'; m.style.top = cy + 'px';
@@ -268,7 +272,7 @@ function ligar(alvo) {
     const p = posicao(e, alvo); ultimoXY = p;
     if (e.pointerType === 'mouse' && video) {
       enviar({ t: 'down', b: ['left', 'middle', 'right'][e.button] || 'left', ...p });
-      alvo.setPointerCapture(e.pointerId); e.preventDefault(); return;
+      mouseApertado = true; alvo.setPointerCapture(e.pointerId); e.preventDefault(); return;
     }
     toque = { x: e.clientX, y: e.clientY, p, arrasto: false, feito: false };
     toque.timer = setTimeout(() => { if (toque && !toque.arrasto) { toque.feito = true; marcar(e.clientX, e.clientY); enviar({ t: 'click', b: 'right', ...p }); } }, 600);
@@ -282,7 +286,7 @@ function ligar(alvo) {
         zoom = z; tx = n.mx - z * c.x; ty = n.my - z * c.y; aplicarZoom(); return;
       }
     }
-    const p = posicao(e, alvo);
+    const p = posicao(e, alvo, e.pointerType === 'mouse' && mouseApertado);   // arrastando: pode sair pela borda
     if (e.pointerType === 'mouse' && video) {   // um movimento por quadro de tela, no máximo
       if (!pendente) requestAnimationFrame(() => { enviar({ t: 'move', ...pendente }); pendente = null; });
       pendente = p; return;
@@ -300,7 +304,8 @@ function ligar(alvo) {
       dedos.delete(e.pointerId);
       if (eraPinca) { if (dedos.size < 2) pinca = null; if (dedos.size === 0) toque = null; return; }
     }
-    const p = posicao(e, alvo);
+    const p = posicao(e, alvo, e.pointerType === 'mouse' && mouseApertado);
+    if (e.pointerType === 'mouse') mouseApertado = false;
     if (e.pointerType === 'mouse' && video) { enviar({ t: 'up', b: ['left', 'middle', 'right'][e.button] || 'left', ...p }); return; }
     if (!toque) return;
     clearTimeout(toque.timer);
@@ -325,6 +330,13 @@ el('modos').addEventListener('click', e => { const b = e.target.closest('[data-m
 
 // Segunda tela (04/12/2026): o PC tem um monitor virtual à direita da tela principal. Escolher "Tela 2" mostra e
 // controla só ela, e com "Tela cheia" o celular/notebook vira um segundo monitor do PC.
+function aviso(texto) {   // recado curto do PC (ex.: "janela levada para a tela 2"), some em 2,5 s
+  let t = document.getElementById('aviso');
+  if (!t) { t = document.createElement('div'); t.id = 'aviso'; t.style.cssText = 'position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:9;background:rgba(28,30,35,.92);border:1px solid #343943;border-radius:12px;padding:8px 14px;font-size:14px;pointer-events:none;transition:opacity .4s'; document.body.appendChild(t); }
+  t.textContent = texto; t.style.opacity = '1';
+  clearTimeout(aviso.timer); aviso.timer = setTimeout(() => { t.style.opacity = '0'; }, 2500);
+}
+
 function mostrarTelas(m) {
   const box = el('telas');
   const lista = m.lista || [];
@@ -348,6 +360,7 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 document.querySelector('.barra').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.id === 'zoom') { const r = el('tela').getBoundingClientRect(); zoomEm(zoom >= 3 ? 1 : zoom < 2 ? 2 : 3, r.width / 2, r.height / 2); return; }
+  if (b.dataset.janela) { enviar({ t: 'janela', para: Number(b.dataset.janela) }); return; }   // leva a janela ativa para a outra tela
   if (b.dataset.tecla) enviar({ t: 'key', k: b.dataset.tecla });
   if (b.dataset.scroll) enviar({ t: 'wheel', d: Number(b.dataset.scroll), ...ultimoXY });
 });
