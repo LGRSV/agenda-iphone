@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#050506">
+  <meta name="app-page" content="compartilhar.html">
+  <title>Compartilhar tela</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0c0d10;--surface:#1c1e23;--soft:#24272e;--line:#343943;--text:#f7f8fb;--muted:#9da5b3;--green:#25d366;--blue:#69c8ff;--red:#ff7f91}
+    *{box-sizing:border-box}[hidden]{display:none!important}html,body{height:100%;overflow:hidden}
+    body{margin:0;width:100%;height:100vh;height:100dvh;background:var(--bg);color:var(--text);font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+    button,input{font:inherit;color:inherit}
+    .head{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surface);flex:0 0 auto;flex-wrap:wrap}.head>div:nth-child(2){min-width:0;flex:1}.head .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .back{width:40px;height:40px;display:grid;place-items:center;border:1px solid var(--line);border-radius:12px;background:var(--soft);text-decoration:none;color:var(--text);font-size:26px;flex:0 0 auto}
+    .head h1{margin:0;font-size:19px}.head .sub{margin:2px 0 0;color:var(--muted);font-size:12px}
+    .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#666;margin-right:5px;vertical-align:middle}.dot.on{background:var(--green)}
+    .btn{border:1px solid var(--line);background:var(--soft);border-radius:10px;padding:8px 12px;cursor:pointer;white-space:nowrap}
+    .btn.on{background:var(--blue);color:#032;border-color:var(--blue);font-weight:700}
+    .btn.verde{background:var(--green);color:#063;border-color:var(--green);font-weight:800}
+    .btn.verm{background:var(--red);color:#300;border-color:var(--red);font-weight:800}
+    .abas{display:flex;gap:6px;padding:8px 12px;background:var(--surface);border-bottom:1px solid var(--line);flex:0 0 auto}
+    main{flex:1 1 0;min-height:0;overflow:auto;padding:14px 12px}
+    .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+    .card h2{margin:0 0 8px;font-size:16px}.muted{color:var(--muted);font-size:13px;margin:6px 0 0}
+    .linha{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    input[type=text]{flex:1;min-width:160px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--soft);outline:none}
+    .sala{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:14px;margin-bottom:8px;border:1px solid var(--line);border-radius:14px;background:var(--soft);cursor:pointer}
+    .sala b{font-size:16px}
+    #previa{width:100%;max-height:40vh;background:#000;border-radius:12px;margin-top:10px;object-fit:contain}
+    .visao{position:fixed;inset:0;z-index:10;background:var(--bg);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+    .visao .tela{flex:1 1 0;min-height:0;background:#000;position:relative}
+    .visao video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+    .vazio{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);padding:30px;text-align:center}
+    body.cheia .visao .head{display:none}
+    .sair-cheia{position:fixed;top:6px;right:6px;z-index:20;border:1px solid var(--line);background:rgba(28,30,35,.55);color:var(--text);border-radius:10px;padding:4px 9px;font-size:13px;cursor:pointer;opacity:.35}
+    .sair-cheia:hover{opacity:1}body:not(.cheia) .sair-cheia{display:none}
+  </style>
+</head>
+<body>
+  <script>(function(){try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||!/^sb-.*-auth-token$/.test(k))continue;var r=JSON.parse(localStorage.getItem(k)||'null'),s=r&&(r.currentSession||r.session||r);if(s&&(s.refresh_token||s.access_token))return;}}catch(_){}location.replace('./?locked=1');})();</script>
+  <header class="head">
+    <a class="back" href="./" aria-label="Voltar à agenda">‹</a>
+    <div><h1>Compartilhar tela</h1><p class="sub">Só visualização, sem instalar nada</p></div>
+  </header>
+  <nav class="abas">
+    <button class="btn on" data-aba="assistir" type="button">Assistir</button>
+    <button class="btn" data-aba="compartilhar" type="button">Compartilhar</button>
+  </nav>
+  <main>
+    <section id="assistir">
+      <div class="card"><h2>Telas ao vivo</h2><div id="salas"><p class="muted">Procurando…</p></div>
+        <p class="muted">Aparecem aqui os computadores que estão compartilhando a tela agora.</p></div>
+    </section>
+    <section id="compartilhar" hidden>
+      <div class="card">
+        <h2>Compartilhar a tela deste computador</h2>
+        <div class="linha"><input type="text" id="nome" maxlength="40" placeholder="Nome deste computador" autocomplete="off">
+          <button class="btn verde" id="ligar" type="button">Compartilhar esta tela</button>
+          <button class="btn verm" id="parar" type="button" hidden>Parar</button></div>
+        <p class="muted" id="infoComp">O navegador vai pedir qual tela ou janela mostrar.</p>
+        <video id="previa" muted playsinline autoplay hidden></video>
+      </div>
+    </section>
+  </main>
+  <section class="visao" id="visao" hidden>
+    <header class="head">
+      <button class="btn" id="fechar" type="button">‹ Voltar</button>
+      <div><h1 id="visNome">Tela</h1><p class="sub" id="visStatus"></p></div>
+      <button class="btn" id="cheia" type="button" title="Tela cheia">Tela cheia</button>
+    </header>
+    <div class="tela"><div class="vazio" id="vazio">Conectando…</div><video id="video" playsinline muted autoplay hidden></video></div>
+  </section>
+  <button class="sair-cheia" id="sairCheia" type="button">Sair da tela cheia</button>
+  <script src="./supabase-project-config.js?v=1"></script>
+  <script type="module" src="./compartilhar.js?v=1"></script>
+</body>
+</html>
