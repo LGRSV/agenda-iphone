@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#111418">
+  <meta name="app-page" content="tokens.html">
+  <title>Tokens e rotinas</title>
+  <style>
+    :root{color-scheme:dark;--bg:#111418;--card:#1b2027;--line:#2a313a;--text:#eef1f4;--muted:#93a0ad;--ok:#1f9d6b;--no:#c2453d;--warn:#d9a441;--acc:#cfe3ff}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--text);font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
+      padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 24px);max-width:980px;margin-inline:auto}
+    header{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+    header a{color:var(--muted);text-decoration:none;font-size:26px;line-height:1;padding:4px 8px}
+    h1{font-size:20px;margin:0;font-weight:600}
+    .sub{color:var(--muted);font-size:13px;margin:2px 0 0}
+    h3{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:24px 0 8px}
+    .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+    .card .r{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+    .card .v{font-size:22px;font-weight:650;margin:4px 0 2px;color:var(--acc)}
+    .card .d{color:var(--muted);font-size:12px;line-height:1.4}
+    .box{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+    .scroll{overflow-x:auto}
+    table{border-collapse:collapse;width:100%;font-size:13px}
+    th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+    th{color:var(--muted);font-weight:500;font-size:12px;position:sticky;top:0;background:var(--card)}
+    th:first-child,td:first-child{text-align:left}
+    td.t,th.t{text-align:left}
+    tr:last-child td{border-bottom:0}
+    td.nome{white-space:normal;min-width:180px;max-width:340px}
+    .chip{font-size:11.5px;padding:3px 8px;border-radius:999px;background:#2a313a;color:var(--muted);white-space:nowrap;display:inline-block}
+    .chip.ok{background:#12301f;color:#5fd39a}.chip.no{background:#3a1715;color:#ff8f86}.chip.warn{background:#3a2f12;color:var(--warn)}.chip.run{background:#14283f;color:#7fb8ff}
+    .muted{color:var(--muted)}
+    .barra{display:inline-block;height:6px;border-radius:3px;background:#3d6fa8;vertical-align:middle;margin-left:8px}
+    .filtros{display:flex;gap:8px;margin:0 0 8px;flex-wrap:wrap}
+    .filtros button{border:1px solid var(--line);background:var(--card);color:var(--muted);border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer}
+    .filtros button.on{background:#25405e;color:#fff;border-color:#25405e}
+    .nota{color:var(--muted);font-size:12px;line-height:1.5;margin:10px 2px 0}
+    .vazio{color:var(--muted);text-align:center;padding:40px 10px}
+    @media(max-width:560px){.cards{grid-template-columns:1fr}.card{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}.card .v{margin:0}}
+  </style>
+  <script>(function(){try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||!/^sb-.*-auth-token$/.test(k))continue;var r=JSON.parse(localStorage.getItem(k)||'null'),s=r&&(r.currentSession||r.session||r);if(s&&(s.refresh_token||s.access_token))return;}}catch(_){}location.replace('./?locked=1');})();</script>
+</head>
+<body>
+  <header>
+    <a href="./" aria-label="Voltar para a agenda">&lsaquo;</a>
+    <div><h1>Tokens e rotinas</h1><p class="sub" id="estado">Carregando…</p></div>
+  </header>
+  <main id="conteudo"></main>
+  <script src="./supabase-project-config.js?v=1"></script>
+  <script type="module">
+    const MODULE_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
+    const $ = id => document.getElementById(id);
+    const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const nf = new Intl.NumberFormat('pt-BR');
+    // quantidades grandes em mil / mi / bi
+    const q = n => { n = Number(n) || 0; const a = Math.abs(n);
+      if (a >= 1e9) return (n / 1e9).toFixed(2).replace('.', ',') + ' bi';
+      if (a >= 1e6) return (n / 1e6).toFixed(a >= 1e7 ? 1 : 2).replace('.', ',') + ' mi';
+      if (a >= 1e3) return (n / 1e3).toFixed(a >= 1e5 ? 0 : 1).replace('.', ',') + ' mil';
+      return nf.format(Math.round(n)); };
+    const tot = p => (p.in || 0) + (p.out || 0) + (p.cr || 0) + (p.cw || 0);
+    const dh = ts => { if (!ts) return '—'; const d = new Date(ts); return isNaN(d) ? '—' :
+      d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); };
+    const rel = ts => { if (!ts) return ''; const m = Math.round((Date.now() - new Date(ts)) / 60000);
+      return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : `há ${Math.round(m / 1440)} d`; };
+    let sb, dados = null, filtroSes = 'todas', ordemRot = 'd30';
+
+    function chipRes(r) {
+      const cls = r === 'ok' ? 'ok' : r === 'executando' ? 'run' : (r === 'nunca rodou' || r === 'pronta') ? '' : r === 'interrompida' ? 'warn' : 'no';
+      return `<span class="chip ${cls}">${esc(r)}</span>`;
+    }
+
+    function desenha() {
+      const d = dados; if (!d) return;
+      const t = d.totais || {};
+      const card = (rot, p) => `<div class="card"><div class="r">${rot}</div><div class="v">${q(tot(p))}</div>
+        <div class="d">custo-equivalente ${q(p.custo)}<br>entrada ${q(p.in)} · saída ${q(p.out)}<br>cache lido ${q(p.cr)} · escrito ${q(p.cw)}<br>${nf.format(p.n)} chamadas</div></div>`;
+      const rot = [...(d.rotinas || [])].sort((a, b) => b[ordemRot].custo - a[ordemRot].custo);
+      const max = Math.max(1, ...rot.map(r => r.d30.custo));
+      const porRotina = Object.fromEntries((d.rotinas || []).map(r => [r.id, r]));
+      const linhasRot = rot.map(r => `<tr><td class="nome">${esc(r.nome)}${r.tarefas.length ? `<div class="muted" style="font-size:11.5px">${esc(r.tarefas.slice(0, 3).join(' · '))}${r.tarefas.length > 3 ? ' …' : ''}</div>` : ''}</td>
+        <td>${q(r.hoje.custo)}</td><td>${q(r.d7.custo)}</td><td>${q(r.d30.custo)}<span class="barra" style="width:${Math.max(2, Math.round(r.d30.custo / max * 70))}px"></span></td>
+        <td>${nf.format(r.d30.n)}</td><td>${nf.format(r.sessoes30)}</td></tr>`).join('');
+      const g = d.gente || {};
+      const linhaGente = `<tr><td class="nome"><b>Suas sessões (conversas com o Claude)</b></td><td>${q((g.hoje || {}).custo)}</td><td>${q((g.d7 || {}).custo)}</td><td>${q((g.d30 || {}).custo)}</td><td>${nf.format((g.d30 || {}).n || 0)}</td><td>—</td></tr>`;
+
+      const tars = (d.tarefas || []).map(x => {
+        const r = x.rotina && porRotina[x.rotina];
+        const tok = x.rotina ? (r ? `${q(r.hoje.custo)} / ${q(r.d7.custo)} / ${q(r.d30.custo)}` : '0 / 0 / 0') : '<span class="muted">sem tokens</span>';
+        return `<tr><td class="nome">${esc(x.nome)}</td><td class="t">${chipRes(x.res)}</td><td class="t"><span class="chip ${x.estado === 'Disabled' ? 'warn' : ''}">${esc(x.estado === 'Disabled' ? 'desligada' : x.estado === 'Running' ? 'rodando' : x.estado === 'Ready' ? 'pronta' : x.estado)}</span></td>
+          <td class="t">${esc(dh(x.ult))} <span class="muted">${esc(rel(x.ult))}</span></td><td class="t">${esc(dh(x.prox))}</td><td class="t">${esc(x.quando || '—')}</td><td>${tok}</td></tr>`;
+      }).join('');
+      const nErro = (d.tarefas || []).filter(x => x.res.startsWith('erro')).length;
+
+      let ses = d.sessoes || [];
+      if (filtroSes === 'gente') ses = ses.filter(s => !s.rotina);
+      else if (filtroSes === 'auto') ses = ses.filter(s => s.rotina);
+      const linhasSes = ses.slice(0, 120).map(s => `<tr><td class="nome">${esc(s.titulo)}${s.rotina ? ' <span class="chip">automática</span>' : ''}<div class="muted" style="font-size:11.5px">${esc(s.conta)} · ${esc((s.modelos || []).join(', '))}</div></td>
+        <td class="t">${esc(dh(s.ini))}</td><td class="t">${esc(dh(s.fim))}</td><td>${q(s.in)}</td><td>${q(s.out)}</td><td>${q(s.cr)}</td><td>${q(s.cw)}</td><td><b>${q(s.total)}</b></td><td>${q(s.custo)}</td></tr>`).join('');
+
+      $('conteudo').innerHTML = `
+        <div class="cards">${card('Hoje', t.hoje || {})}${card('7 dias', t.d7 || {})}${card('Mês', t.mes || {})}</div>
+        <h3>Quanto cada rotina consome (custo-equivalente)</h3>
+        <div class="box scroll"><table><thead><tr><th>Rotina</th><th>Hoje</th><th>7 dias</th><th>30 dias</th><th>Chamadas 30 d</th><th>Sessões 30 d</th></tr></thead><tbody>${linhaGente}${linhasRot}</tbody></table></div>
+        <p class="nota">Rotina sem IA aparece como “sem tokens” na lista de tarefas. Custo-equivalente: ${esc(d.pesos || '')}.</p>
+        <h3>Rotinas agendadas (${(d.tarefas || []).length})${nErro ? ` · <span style="color:#ff8f86">${nErro} com erro</span>` : ''}</h3>
+        <div class="box scroll"><table><thead><tr><th>Tarefa</th><th class="t">Último resultado</th><th class="t">Estado</th><th class="t">Última execução</th><th class="t">Próxima</th><th class="t">Intervalo</th><th>Tokens hoje / 7 d / 30 d</th></tr></thead><tbody>${tars || ''}</tbody></table></div>
+        <h3>Sessões do Claude Code (mais recentes)</h3>
+        <div class="filtros">${[['todas', 'Todas'], ['gente', 'Minhas'], ['auto', 'Automáticas']].map(([k, n]) => `<button data-f="${k}" class="${filtroSes === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+        <div class="box scroll"><table><thead><tr><th>Sessão</th><th class="t">Início</th><th class="t">Fim</th><th>Entrada</th><th>Saída</th><th>Cache lido</th><th>Cache escrito</th><th>Total</th><th>Custo-eq.</th></tr></thead><tbody>${linhasSes || '<tr><td colspan="9" class="vazio">Nenhuma sessão.</td></tr>'}</tbody></table></div>
+        <p class="nota">Dados do PC, atualizados a cada 15 minutos. O Claude Code apaga históricos com mais de cerca de 30 dias; “hoje”, “7 dias” e “mês” usam o horário local do PC.</p>`;
+      document.querySelectorAll('button[data-f]').forEach(b => b.addEventListener('click', () => { filtroSes = b.dataset.f; desenha(); }));
+    }
+
+    async function carregar() {
+      const { data, error } = await sb.from('jarvis_tokens_retrato').select('atualizado,dados').limit(1);
+      if (error) { $('estado').textContent = 'Erro: ' + error.message; return; }
+      if (!data || !data.length) { $('estado').textContent = 'Ainda sem dados'; $('conteudo').innerHTML = '<p class="vazio">O PC ainda não enviou o retrato. A tarefa “Jarvis - Tokens no app” envia a cada 15 minutos.</p>'; return; }
+      dados = data[0].dados;
+      const min = Math.round((Date.now() - new Date(data[0].atualizado)) / 60000);
+      $('estado').textContent = 'Atualizado ' + (min < 1 ? 'agora' : `há ${min} min`) + ' · ' + dh(data[0].atualizado);
+      desenha();
+    }
+
+    (async () => {
+      const conf = window.getSupabaseAgendaConfig ? window.getSupabaseAgendaConfig() : (window.AgendaSupabaseConfig || {});
+      const { createClient } = await import(MODULE_URL);
+      const URL_SB = conf.url || 'https://uabpevnjfcwidbjscowq.supabase.co';
+      const CHAVE_PUB = conf.publishableKey || 'sb_publishable_SHH7EV0MT5grOTdCFM-V-w_FqPrtzPh';
+      sb = createClient(URL_SB, CHAVE_PUB, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+      const { data } = await sb.auth.getSession();
+      if (!data?.session) { location.replace('./?locked=1'); return; }
+      await carregar();
+      setInterval(carregar, 60000);
+    })();
+  </script>
+</body>
+</html>

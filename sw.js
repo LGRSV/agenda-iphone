@@ -1,4 +1,4 @@
-const CACHE = 'agenda-lagares-v345-simulador-sem-frase-2026';
+const CACHE = 'agenda-lagares-v346-tokens-rotinas-2026';
 const EDIT_SCRIPT = '<script src="./edit-enhancement.js?v=4" defer><\/script>';
 const TREINO_SCRIPT = '<script src="./treino.js?v=15" defer><\/script>';
 const PAINEL_SCRIPT = '<script src="./painel.js?v=2" defer><\/script>';
@@ -74,7 +74,7 @@ self.addEventListener('fetch', event => {
       // simulador-falha-trafos.html é uma página independente (sem login nem scripts da agenda)
       const isSimuladorTrafos = new URL(request.url).pathname.endsWith('/simulador-falha-trafos.html');
       // aprovar.html (aprovações do Claude) carrega só o que precisa
-      const isAprovar = new URL(request.url).pathname.endsWith('/aprovar.html');
+      const isAprovar = new URL(request.url).pathname.endsWith('/aprovar.html') || new URL(request.url).pathname.endsWith('/tokens.html');
       const isAuxPage = isAprovar || isSimuladorTrafos || isMapa || isCerebro || isRotas || isFinance || isGame || isTraining || isInvest || isCarteira || isTreinoAna || isImportar || isEquip || isMarket;
       // A agenda principal tem links para financeiro.html e gamificacao.html no menu,
       // então o teste por conteúdo acima a confundia com uma página auxiliar e o
