@@ -44,6 +44,7 @@
     .fav.on{color:var(--star)}
     .nota{color:var(--muted);font-size:12px;line-height:1.5;margin:14px 2px 0}
     .vazio{color:var(--muted);text-align:center;padding:30px 10px;grid-column:1/-1}
+    @media(min-width:1000px){body{max-width:1600px}.layout{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(330px,1fr);gap:18px;align-items:start}.player{top:10px}.lado{max-height:calc(100vh - 90px);overflow-y:auto;padding-right:4px}.lista{grid-template-columns:1fr}.tela{max-height:calc(100vh - 150px)}}
   </style>
   <script>(function(){try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||!/^sb-.*-auth-token$/.test(k))continue;var r=JSON.parse(localStorage.getItem(k)||'null'),s=r&&(r.currentSession||r.session||r);if(s&&(s.refresh_token||s.access_token))return;}}catch(_){}location.replace('./?locked=1');})();</script>
 </head>
@@ -52,6 +53,7 @@
     <a href="./" aria-label="Voltar para a agenda">&lsaquo;</a>
     <div><h1>TV</h1><p class="sub" id="estado">Carregando canais…</p></div>
   </header>
+  <div class="layout">
   <div class="player">
     <div class="tela">
       <video id="video" controls playsinline></video>
@@ -61,6 +63,7 @@
     <div class="agora"><b id="nomeAgora"></b><span class="sp"></span>
       <button id="ant" title="Canal anterior">&#9664;</button><button id="prox" title="Próximo canal">&#9654;</button></div>
   </div>
+  <div class="lado">
   <div class="barra">
     <input type="search" id="busca" placeholder="Buscar canal" autocomplete="off">
     <select id="fonte" title="Lista de canais"></select>
@@ -69,6 +72,8 @@
   <main class="lista" id="lista"></main>
   <p class="nota">Canais abertos e gratuitos de listas públicas do GitHub (iptv-org, Free-TV, Pluto TV, Roku, Tubi). Uso pessoal, sem revenda. Só aparecem canais com endereço seguro
     (https); alguns podem estar fora do ar ou bloquear a reprodução fora do app deles. A lista é atualizada a cada 12 h.</p>
+  </div>
+  </div>
   <script src="./supabase-project-config.js?v=1"></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
   <script type="module">
@@ -187,11 +192,9 @@
       $('vazioTela').style.display = 'none'; $('nomeAgora').textContent = x.nome; aviso('Conectando…');
       const v = $('video');
       if (hls) { hls.destroy(); hls = null; }
-      // Pluto TV: o atalho jmp2.uk não libera CORS no Chrome; o endereço direto da Pluto libera
+      // Pluto TV (jmp2.uk): o endereço antigo da Pluto só mostra "não está mais disponível"; o jmp2 leva ao novo (com token),
+      // mas sem CORS: abre no iPhone (player nativo) e na TV local (proxy); no Chrome do app publicado não abre.
       let src = x.url;
-      const pl = src.match(/jmp2\.uk\/plu-([0-9a-f]{24})/i);
-      if (pl) { const u = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now());
-        src = `https://service-stitcher.clusters.pluto.tv/stitch/hls/channel/${pl[1]}/master.m3u8?deviceType=web&deviceMake=Chrome&deviceModel=web&deviceVersion=1&appName=web&appVersion=1&deviceDNT=0&deviceId=${u}&sid=${u}&userId=&advertisingId=&marketingRegion=BR&serverSideAds=false&includeExtendedEvents=false`; }
       if (window.TV_LOCAL) src = '/p?u=' + encodeURIComponent(src);   // TV local no PC: proxy libera http e CORS
       const falhou = () => aviso('Este canal não abriu agora (fora do ar ou bloqueado).', true);
       const temNativo = !!v.canPlayType('application/vnd.apple.mpegurl');
