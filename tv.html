@@ -138,9 +138,9 @@
       }
       limite = PAGINA;
       const vistos = new Set();
-      canais = todos.filter(x => /^https:\/\//i.test(x.url)).filter(x => { const k = x.nome.toLowerCase(); if (vistos.has(k)) return false; vistos.add(k); return true; })
+      canais = todos.filter(x => window.TV_LOCAL ? /^https?:\/\//i.test(x.url) : /^https:\/\//i.test(x.url)).filter(x => { const k = x.nome.toLowerCase(); if (vistos.has(k)) return false; vistos.add(k); return true; })
         .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-      $('estado').textContent = `${canais.length} canais · ${f[1]}` + (todos.length > canais.length ? ` (${todos.length - canais.length} sem https ou repetidos ocultos)` : '');
+      $('estado').textContent = `${canais.length} canais · ${f[1]}` + (window.TV_LOCAL ? ' · TV local (PC)' : '') + (todos.length > canais.length ? ` (${todos.length - canais.length} ${window.TV_LOCAL ? 'repetidos' : 'sem https ou repetidos'} ocultos)` : '');
       desenhaGrupos(); desenha();
     }
 
@@ -192,6 +192,7 @@
       const pl = src.match(/jmp2\.uk\/plu-([0-9a-f]{24})/i);
       if (pl) { const u = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now());
         src = `https://service-stitcher.clusters.pluto.tv/stitch/hls/channel/${pl[1]}/master.m3u8?deviceType=web&deviceMake=Chrome&deviceModel=web&deviceVersion=1&appName=web&appVersion=1&deviceDNT=0&deviceId=${u}&sid=${u}&userId=&advertisingId=&marketingRegion=BR&serverSideAds=false&includeExtendedEvents=false`; }
+      if (window.TV_LOCAL) src = '/p?u=' + encodeURIComponent(src);   // TV local no PC: proxy libera http e CORS
       const falhou = () => aviso('Este canal não abriu agora (fora do ar ou bloqueado).', true);
       const temNativo = !!v.canPlayType('application/vnd.apple.mpegurl');
       const temHls = !!(window.Hls && Hls.isSupported());
@@ -224,12 +225,14 @@
     }
 
     (async () => {
-      const conf = window.getSupabaseAgendaConfig ? window.getSupabaseAgendaConfig() : (window.AgendaSupabaseConfig || {});
-      const { createClient } = await import(MODULE_URL);
-      const sb = createClient(conf.url || 'https://uabpevnjfcwidbjscowq.supabase.co', conf.publishableKey || 'sb_publishable_SHH7EV0MT5grOTdCFM-V-w_FqPrtzPh',
-        { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
-      const { data } = await sb.auth.getSession();
-      if (!data?.session) { location.replace('./?locked=1'); return; }
+      if (!window.TV_LOCAL) {   // no app: só com login; na TV local o servidor do PC só atende a rede de casa
+        const conf = window.getSupabaseAgendaConfig ? window.getSupabaseAgendaConfig() : (window.AgendaSupabaseConfig || {});
+        const { createClient } = await import(MODULE_URL);
+        const sb = createClient(conf.url || 'https://uabpevnjfcwidbjscowq.supabase.co', conf.publishableKey || 'sb_publishable_SHH7EV0MT5grOTdCFM-V-w_FqPrtzPh',
+          { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+        const { data } = await sb.auth.getSession();
+        if (!data?.session) { location.replace('./?locked=1'); return; }
+      }
       const fonte = localStorage.getItem(LS.fonte) || 'tudopt';
       $('fonte').innerHTML = FONTES.map(f => `<option value="${f[0]}" ${f[0] === fonte ? 'selected' : ''}>${esc(f[1])}</option>`).join('');
       $('fonte').onchange = () => { localStorage.setItem(LS.fonte, $('fonte').value); grupo = 'Todos'; carregarLista($('fonte').value); };
