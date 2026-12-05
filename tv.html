@@ -67,17 +67,31 @@
   </div>
   <div class="chips" id="grupos"></div>
   <main class="lista" id="lista"></main>
-  <p class="nota">Canais abertos e públicos da lista iptv-org (GitHub). Uso pessoal, sem revenda. Só aparecem canais com endereço seguro
+  <p class="nota">Canais abertos e gratuitos de listas públicas do GitHub (iptv-org, Free-TV, Pluto TV, Roku, Tubi). Uso pessoal, sem revenda. Só aparecem canais com endereço seguro
     (https); alguns podem estar fora do ar ou bloquear a reprodução fora do app deles. A lista é atualizada a cada 12 h.</p>
   <script src="./supabase-project-config.js?v=1"></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
   <script type="module">
     const MODULE_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
+    const IO = 'https://iptv-org.github.io/iptv/', BC = 'https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/';
     const FONTES = [
-      ['br', 'Brasil', 'https://iptv-org.github.io/iptv/countries/br.m3u'],
-      ['por', 'Em português (todos os países)', 'https://iptv-org.github.io/iptv/languages/por.m3u'],
-      ['pt', 'Portugal', 'https://iptv-org.github.io/iptv/countries/pt.m3u'],
+      ['tudopt', 'Tudo em português (Brasil + Pluto TV + outros países)', [IO + 'countries/br.m3u', BC + 'plutotv_br.m3u', IO + 'languages/por.m3u']],
+      ['br', 'Brasil (canais abertos)', [IO + 'countries/br.m3u']],
+      ['plutobr', 'Pluto TV Brasil (grátis)', [BC + 'plutotv_br.m3u']],
+      ['por', 'Em português (todos os países)', [IO + 'languages/por.m3u']],
+      ['pt', 'Portugal', [IO + 'countries/pt.m3u']],
+      ['mundo', 'Mundo inteiro (milhares de canais)', [IO + 'index.m3u']],
+      ['freetv', 'Free-TV (canais grátis do mundo)', ['https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8']],
+      ['pluto', 'Pluto TV (todos os países)', [BC + 'plutotv_all.m3u']],
+      ['roku', 'Roku Channel (EUA; abre melhor no iPhone)', [BC + 'roku_all.m3u']],
+      ['tubi', 'Tubi (EUA; nem todos abrem no Brasil)', [BC + 'tubi_all.m3u']],
+      ['filmes', 'Filmes (mundo)', [IO + 'categories/movies.m3u']],
+      ['esportes', 'Esportes (mundo)', [IO + 'categories/sports.m3u']],
+      ['infantil', 'Infantil (mundo)', [IO + 'categories/kids.m3u']],
+      ['noticias', 'Notícias (mundo)', [IO + 'categories/news.m3u']],
     ];
+    const PAGINA = 300;
+    let limite = PAGINA;
     const PT = { Animation: 'Desenhos', Auto: 'Carros', Business: 'Negócios', Classic: 'Clássicos', Comedy: 'Comédia', Cooking: 'Culinária',
       Culture: 'Cultura', Documentary: 'Documentários', Education: 'Educação', Entertainment: 'Entretenimento', Family: 'Família',
       General: 'Geral', Kids: 'Infantil', Legislative: 'Legislativo', Lifestyle: 'Estilo de vida', Movies: 'Filmes', Music: 'Música',
@@ -108,15 +122,21 @@
 
     async function carregarLista(chave, forcar) {
       const f = FONTES.find(x => x[0] === chave) || FONTES[0];
-      const c = JSON.parse(localStorage.getItem(LS.cache(f[0])) || 'null');
-      let txt = (!forcar && c && Date.now() - c.t < 12 * 3600e3) ? c.txt : null;
-      if (!txt) {
-        try {
-          txt = await (await fetch(f[2], { cache: 'no-store' })).text();
-          try { localStorage.setItem(LS.cache(f[0]), JSON.stringify({ t: Date.now(), txt })); } catch (_) {}
-        } catch (e) { txt = c?.txt || ''; }
+      $('estado').textContent = 'Carregando ' + f[1] + '…';
+      let todos = [];
+      for (const url of f[2]) {
+        const ck = LS.cache(url);
+        let c = null; try { c = JSON.parse(localStorage.getItem(ck) || 'null'); } catch (_) {}
+        let txt = (!forcar && c && Date.now() - c.t < 12 * 3600e3) ? c.txt : null;
+        if (!txt) {
+          try {
+            txt = await (await fetch(url, { cache: 'no-store' })).text();
+            try { localStorage.setItem(ck, JSON.stringify({ t: Date.now(), txt })); } catch (_) {}   // lista grande não cabe: baixa de novo
+          } catch (e) { txt = c?.txt || ''; }
+        }
+        todos = todos.concat(parseM3U(txt));
       }
-      const todos = parseM3U(txt);
+      limite = PAGINA;
       const vistos = new Set();
       canais = todos.filter(x => /^https:\/\//i.test(x.url)).filter(x => { const k = x.nome.toLowerCase(); if (vistos.has(k)) return false; vistos.add(k); return true; })
         .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
@@ -129,7 +149,7 @@
       const gs = ['Todos', 'Favoritos', ...Object.keys(cont).sort((a, b) => cont[b] - cont[a])];
       if (!gs.includes(grupo)) grupo = 'Todos';
       $('grupos').innerHTML = gs.map(g => `<button data-g="${esc(g)}" class="${g === grupo ? 'on' : ''}">${esc(g)}${cont[g] ? ` ${cont[g]}` : ''}</button>`).join('');
-      $('grupos').querySelectorAll('button').forEach(b => b.onclick = () => { grupo = b.dataset.g; desenhaGrupos(); desenha(); });
+      $('grupos').querySelectorAll('button').forEach(b => b.onclick = () => { grupo = b.dataset.g; limite = PAGINA; desenhaGrupos(); desenha(); });
     }
 
     function desenha() {
@@ -137,11 +157,16 @@
       visiveis = canais.filter(x => (grupo === 'Todos' || (grupo === 'Favoritos' ? favs.has(x.url) : x.grupo === grupo)) &&
         (!q || x.nome.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().includes(q)));
       if (grupo === 'Todos') visiveis.sort((a, b) => (favs.has(b.url) - favs.has(a.url)));
-      $('lista').innerHTML = visiveis.length ? visiveis.map((x, i) => `<div class="canal ${atual && atual.url === x.url ? 'tocando' : ''}" data-i="${i}">
+      const mostra = visiveis.slice(0, limite);
+      $('lista').innerHTML = mostra.length ? mostra.map((x, i) => `<div class="canal ${atual && atual.url === x.url ? 'tocando' : ''}" data-i="${i}">
           ${x.logo ? `<img src="${esc(x.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=ini>${esc(x.nome.slice(0, 2).toUpperCase())}</span>'">` : `<span class="ini">${esc(x.nome.slice(0, 2).toUpperCase())}</span>`}
           <div class="nm"><div>${esc(x.nome)}</div><small>${esc(x.grupo)}${x.extra ? ' · ' + esc(x.extra) : ''}</small></div>
           <button class="fav ${favs.has(x.url) ? 'on' : ''}" data-f="${i}" title="Favorito">&#9733;</button></div>`).join('')
         : `<div class="vazio">${grupo === 'Favoritos' ? 'Nenhum favorito ainda: toque na estrela de um canal.' : 'Nenhum canal encontrado.'}</div>`;
+      if (visiveis.length > limite) {
+        $('lista').insertAdjacentHTML('beforeend', `<div class="vazio"><button id="mais">Mostrar mais (${visiveis.length - limite} restantes)</button></div>`);
+        $('mais').onclick = () => { limite += PAGINA * 2; desenha(); };
+      }
       $('lista').querySelectorAll('.canal').forEach(el => el.onclick = e => {
         const fi = e.target.closest('.fav');
         if (fi) { e.stopPropagation(); const x = visiveis[+fi.dataset.f]; favs.has(x.url) ? favs.delete(x.url) : favs.add(x.url);
@@ -162,18 +187,31 @@
       $('vazioTela').style.display = 'none'; $('nomeAgora').textContent = x.nome; aviso('Conectando…');
       const v = $('video');
       if (hls) { hls.destroy(); hls = null; }
+      // Pluto TV: o atalho jmp2.uk não libera CORS no Chrome; o endereço direto da Pluto libera
+      let src = x.url;
+      const pl = src.match(/jmp2\.uk\/plu-([0-9a-f]{24})/i);
+      if (pl) { const u = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now());
+        src = `https://service-stitcher.clusters.pluto.tv/stitch/hls/channel/${pl[1]}/master.m3u8?deviceType=web&deviceMake=Chrome&deviceModel=web&deviceVersion=1&appName=web&appVersion=1&deviceDNT=0&deviceId=${u}&sid=${u}&userId=&advertisingId=&marketingRegion=BR&serverSideAds=false&includeExtendedEvents=false`; }
       const falhou = () => aviso('Este canal não abriu agora (fora do ar ou bloqueado).', true);
-      const nativo = v.canPlayType('application/vnd.apple.mpegurl');
-      if (window.Hls && Hls.isSupported() && !nativo) {
+      const temNativo = !!v.canPlayType('application/vnd.apple.mpegurl');
+      const temHls = !!(window.Hls && Hls.isSupported());
+      const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const viaHls = () => {
+        v.removeAttribute('src'); v.onerror = null;
         hls = new Hls({ maxBufferLength: 20, manifestLoadingMaxRetry: 2, levelLoadingMaxRetry: 2 });
-        hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) falhou(); });
-        hls.loadSource(x.url); hls.attachMedia(v);
-      } else {
-        v.src = x.url;
-      }
+        hls.on(Hls.Events.ERROR, (_, d) => { if (!d.fatal) return; hls.destroy(); hls = null;
+          if (temNativo && !ios) viaNativo(false); else falhou(); });
+        hls.loadSource(src); hls.attachMedia(v);
+        v.play().catch(() => {});
+      };
+      const viaNativo = tentarHls => {
+        v.onerror = () => { if (tentarHls && temHls) viaHls(); else falhou(); };
+        v.src = src; v.play().catch(() => {});
+      };
+      // iPhone: player nativo primeiro (não exige CORS); computador: hls.js primeiro, nativo de reserva
+      if (ios && temNativo) viaNativo(true); else if (temHls) viaHls(); else viaNativo(false);
       v.onplaying = () => aviso('');
-      v.onerror = falhou;
-      v.play().catch(() => aviso('Toque no play para começar.'));
+      setTimeout(() => { if (atual === x && v.paused && v.readyState >= 2) aviso('Toque no play para começar.'); }, 6000);
       document.querySelectorAll('.canal.tocando').forEach(el => el.classList.remove('tocando'));
       const i = visiveis.findIndex(c => c.url === x.url);
       if (i >= 0) $('lista').querySelector(`.canal[data-i="${i}"]`)?.classList.add('tocando');
@@ -192,10 +230,10 @@
         { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
       const { data } = await sb.auth.getSession();
       if (!data?.session) { location.replace('./?locked=1'); return; }
-      const fonte = localStorage.getItem(LS.fonte) || 'br';
+      const fonte = localStorage.getItem(LS.fonte) || 'tudopt';
       $('fonte').innerHTML = FONTES.map(f => `<option value="${f[0]}" ${f[0] === fonte ? 'selected' : ''}>${esc(f[1])}</option>`).join('');
       $('fonte').onchange = () => { localStorage.setItem(LS.fonte, $('fonte').value); grupo = 'Todos'; carregarLista($('fonte').value); };
-      $('busca').oninput = desenha;
+      $('busca').oninput = () => { limite = PAGINA; desenha(); };
       $('ant').onclick = () => pular(-1); $('prox').onclick = () => pular(1);
       await carregarLista(fonte);
       const ult = JSON.parse(localStorage.getItem(LS.ult) || 'null');
