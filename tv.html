@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d10">
+  <meta name="app-page" content="tv.html">
+  <title>TV</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0b0d10;--card:#161a20;--line:#252b33;--text:#eef1f4;--muted:#8d99a6;--acc:#7fb8ff;--star:#f5c451}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--text);font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
+      padding:calc(env(safe-area-inset-top) + 10px) 14px calc(env(safe-area-inset-bottom) + 24px);max-width:1100px;margin-inline:auto}
+    header{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+    header a{color:var(--muted);text-decoration:none;font-size:26px;line-height:1;padding:4px 8px}
+    h1{font-size:20px;margin:0;font-weight:600}
+    .sub{color:var(--muted);font-size:12.5px;margin:2px 0 0}
+    .player{position:sticky;top:0;z-index:5;background:var(--bg);padding-bottom:10px}
+    .tela{position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center}
+    video{width:100%;height:100%;background:#000;display:block}
+    .aviso{position:absolute;inset:auto 0 0 0;padding:10px 14px;background:linear-gradient(transparent,#000c);font-size:13px;color:#ddd;display:none}
+    .aviso button{margin-left:8px}
+    .vazio-tela{position:absolute;color:var(--muted);font-size:14px;text-align:center;padding:20px}
+    .agora{display:flex;align-items:center;gap:10px;margin-top:8px;min-height:24px}
+    .agora b{font-weight:600}
+    .agora .sp{flex:1}
+    button{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer}
+    button.on{background:#25405e;border-color:#25405e;color:#fff}
+    .barra{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:4px 0 8px}
+    input[type=search]{flex:1;min-width:160px;background:var(--card);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:9px 12px;font-size:15px}
+    select{background:var(--card);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:8px 10px;font-size:14px}
+    .chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:6px;scrollbar-width:none}
+    .chips button{white-space:nowrap;color:var(--muted)}
+    .chips button.on{color:#fff}
+    .lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
+    .canal{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px;cursor:pointer;min-width:0}
+    .canal.tocando{border-color:var(--acc);background:#14283f}
+    .canal img,.canal .ini{width:44px;height:32px;object-fit:contain;flex:none;border-radius:6px;background:#0f1216}
+    .canal .ini{display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;font-weight:600}
+    .canal .nm{flex:1;min-width:0}
+    .canal .nm div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .canal .nm small{color:var(--muted);font-size:11.5px}
+    .fav{background:none;border:0;font-size:18px;color:#4a525c;padding:4px}
+    .fav.on{color:var(--star)}
+    .nota{color:var(--muted);font-size:12px;line-height:1.5;margin:14px 2px 0}
+    .vazio{color:var(--muted);text-align:center;padding:30px 10px;grid-column:1/-1}
+  </style>
+  <script>(function(){try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||!/^sb-.*-auth-token$/.test(k))continue;var r=JSON.parse(localStorage.getItem(k)||'null'),s=r&&(r.currentSession||r.session||r);if(s&&(s.refresh_token||s.access_token))return;}}catch(_){}location.replace('./?locked=1');})();</script>
+</head>
+<body>
+  <header>
+    <a href="./" aria-label="Voltar para a agenda">&lsaquo;</a>
+    <div><h1>TV</h1><p class="sub" id="estado">Carregando canais…</p></div>
+  </header>
+  <div class="player">
+    <div class="tela">
+      <video id="video" controls playsinline></video>
+      <div class="vazio-tela" id="vazioTela">Escolha um canal abaixo</div>
+      <div class="aviso" id="aviso"></div>
+    </div>
+    <div class="agora"><b id="nomeAgora"></b><span class="sp"></span>
+      <button id="ant" title="Canal anterior">&#9664;</button><button id="prox" title="Próximo canal">&#9654;</button></div>
+  </div>
+  <div class="barra">
+    <input type="search" id="busca" placeholder="Buscar canal" autocomplete="off">
+    <select id="fonte" title="Lista de canais"></select>
+  </div>
+  <div class="chips" id="grupos"></div>
+  <main class="lista" id="lista"></main>
+  <p class="nota">Canais abertos e públicos da lista iptv-org (GitHub). Uso pessoal, sem revenda. Só aparecem canais com endereço seguro
+    (https); alguns podem estar fora do ar ou bloquear a reprodução fora do app deles. A lista é atualizada a cada 12 h.</p>
+  <script src="./supabase-project-config.js?v=1"></script>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+  <script type="module">
+    const MODULE_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
+    const FONTES = [
+      ['br', 'Brasil', 'https://iptv-org.github.io/iptv/countries/br.m3u'],
+      ['por', 'Em português (todos os países)', 'https://iptv-org.github.io/iptv/languages/por.m3u'],
+      ['pt', 'Portugal', 'https://iptv-org.github.io/iptv/countries/pt.m3u'],
+    ];
+    const PT = { Animation: 'Desenhos', Auto: 'Carros', Business: 'Negócios', Classic: 'Clássicos', Comedy: 'Comédia', Cooking: 'Culinária',
+      Culture: 'Cultura', Documentary: 'Documentários', Education: 'Educação', Entertainment: 'Entretenimento', Family: 'Família',
+      General: 'Geral', Kids: 'Infantil', Legislative: 'Legislativo', Lifestyle: 'Estilo de vida', Movies: 'Filmes', Music: 'Música',
+      News: 'Notícias', Outdoor: 'Natureza', Relax: 'Relax', Religious: 'Religiosos', Science: 'Ciência', Series: 'Séries',
+      Shop: 'Compras', Sports: 'Esportes', Travel: 'Viagem', Weather: 'Tempo', Undefined: 'Outros', '': 'Outros' };
+    const $ = id => document.getElementById(id);
+    const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const LS = { fav: 'tv_favoritos', ult: 'tv_ultimo', fonte: 'tv_fonte', cache: k => 'tv_lista_' + k };
+    let canais = [], visiveis = [], grupo = 'Todos', atual = null, hls = null;
+    const favs = new Set(JSON.parse(localStorage.getItem(LS.fav) || '[]'));
+
+    function parseM3U(txt) {
+      const out = []; let info = null;
+      for (const raw of txt.split(/\r?\n/)) {
+        const l = raw.trim();
+        if (!l) continue;
+        if (l.startsWith('#EXTINF')) {
+          const at = k => (l.match(new RegExp(k + '="([^"]*)"')) || [])[1] || '';
+          const nome = l.slice(l.lastIndexOf(',') + 1).trim();
+          info = { nome: nome.replace(/\s*\((\d+p|Geo-blocked|Not 24\/7)\)/gi, '').trim() || nome, id: at('tvg-id'), logo: at('tvg-logo'),
+            grupo: PT[(at('group-title') || '').split(';')[0]] || (at('group-title') || '').split(';')[0] || 'Outros', extra: (nome.match(/\((\d+p)\)/) || [])[1] || '' };
+        } else if (!l.startsWith('#') && info) {
+          info.url = l; out.push(info); info = null;
+        }
+      }
+      return out;
+    }
+
+    async function carregarLista(chave, forcar) {
+      const f = FONTES.find(x => x[0] === chave) || FONTES[0];
+      const c = JSON.parse(localStorage.getItem(LS.cache(f[0])) || 'null');
+      let txt = (!forcar && c && Date.now() - c.t < 12 * 3600e3) ? c.txt : null;
+      if (!txt) {
+        try {
+          txt = await (await fetch(f[2], { cache: 'no-store' })).text();
+          try { localStorage.setItem(LS.cache(f[0]), JSON.stringify({ t: Date.now(), txt })); } catch (_) {}
+        } catch (e) { txt = c?.txt || ''; }
+      }
+      const todos = parseM3U(txt);
+      const vistos = new Set();
+      canais = todos.filter(x => /^https:\/\//i.test(x.url)).filter(x => { const k = x.nome.toLowerCase(); if (vistos.has(k)) return false; vistos.add(k); return true; })
+        .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+      $('estado').textContent = `${canais.length} canais · ${f[1]}` + (todos.length > canais.length ? ` (${todos.length - canais.length} sem https ou repetidos ocultos)` : '');
+      desenhaGrupos(); desenha();
+    }
+
+    function desenhaGrupos() {
+      const cont = {}; canais.forEach(x => cont[x.grupo] = (cont[x.grupo] || 0) + 1);
+      const gs = ['Todos', 'Favoritos', ...Object.keys(cont).sort((a, b) => cont[b] - cont[a])];
+      if (!gs.includes(grupo)) grupo = 'Todos';
+      $('grupos').innerHTML = gs.map(g => `<button data-g="${esc(g)}" class="${g === grupo ? 'on' : ''}">${esc(g)}${cont[g] ? ` ${cont[g]}` : ''}</button>`).join('');
+      $('grupos').querySelectorAll('button').forEach(b => b.onclick = () => { grupo = b.dataset.g; desenhaGrupos(); desenha(); });
+    }
+
+    function desenha() {
+      const q = $('busca').value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+      visiveis = canais.filter(x => (grupo === 'Todos' || (grupo === 'Favoritos' ? favs.has(x.url) : x.grupo === grupo)) &&
+        (!q || x.nome.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().includes(q)));
+      if (grupo === 'Todos') visiveis.sort((a, b) => (favs.has(b.url) - favs.has(a.url)));
+      $('lista').innerHTML = visiveis.length ? visiveis.map((x, i) => `<div class="canal ${atual && atual.url === x.url ? 'tocando' : ''}" data-i="${i}">
+          ${x.logo ? `<img src="${esc(x.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=ini>${esc(x.nome.slice(0, 2).toUpperCase())}</span>'">` : `<span class="ini">${esc(x.nome.slice(0, 2).toUpperCase())}</span>`}
+          <div class="nm"><div>${esc(x.nome)}</div><small>${esc(x.grupo)}${x.extra ? ' · ' + esc(x.extra) : ''}</small></div>
+          <button class="fav ${favs.has(x.url) ? 'on' : ''}" data-f="${i}" title="Favorito">&#9733;</button></div>`).join('')
+        : `<div class="vazio">${grupo === 'Favoritos' ? 'Nenhum favorito ainda: toque na estrela de um canal.' : 'Nenhum canal encontrado.'}</div>`;
+      $('lista').querySelectorAll('.canal').forEach(el => el.onclick = e => {
+        const fi = e.target.closest('.fav');
+        if (fi) { e.stopPropagation(); const x = visiveis[+fi.dataset.f]; favs.has(x.url) ? favs.delete(x.url) : favs.add(x.url);
+          localStorage.setItem(LS.fav, JSON.stringify([...favs])); desenha(); return; }
+        tocar(visiveis[+el.dataset.i]);
+      });
+    }
+
+    function aviso(txt, comProx) {
+      const a = $('aviso'); a.style.display = txt ? 'block' : 'none';
+      a.innerHTML = txt ? esc(txt) + (comProx ? ' <button id="pular">Próximo canal</button>' : '') : '';
+      if (comProx) $('pular').onclick = () => pular(1);
+    }
+
+    function tocar(x) {
+      if (!x) return;
+      atual = x; localStorage.setItem(LS.ult, JSON.stringify(x));
+      $('vazioTela').style.display = 'none'; $('nomeAgora').textContent = x.nome; aviso('Conectando…');
+      const v = $('video');
+      if (hls) { hls.destroy(); hls = null; }
+      const falhou = () => aviso('Este canal não abriu agora (fora do ar ou bloqueado).', true);
+      const nativo = v.canPlayType('application/vnd.apple.mpegurl');
+      if (window.Hls && Hls.isSupported() && !nativo) {
+        hls = new Hls({ maxBufferLength: 20, manifestLoadingMaxRetry: 2, levelLoadingMaxRetry: 2 });
+        hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) falhou(); });
+        hls.loadSource(x.url); hls.attachMedia(v);
+      } else {
+        v.src = x.url;
+      }
+      v.onplaying = () => aviso('');
+      v.onerror = falhou;
+      v.play().catch(() => aviso('Toque no play para começar.'));
+      document.querySelectorAll('.canal.tocando').forEach(el => el.classList.remove('tocando'));
+      const i = visiveis.findIndex(c => c.url === x.url);
+      if (i >= 0) $('lista').querySelector(`.canal[data-i="${i}"]`)?.classList.add('tocando');
+    }
+
+    function pular(d) {
+      if (!visiveis.length) return;
+      const i = atual ? visiveis.findIndex(c => c.url === atual.url) : -1;
+      tocar(visiveis[(i + d + visiveis.length) % visiveis.length]);
+    }
+
+    (async () => {
+      const conf = window.getSupabaseAgendaConfig ? window.getSupabaseAgendaConfig() : (window.AgendaSupabaseConfig || {});
+      const { createClient } = await import(MODULE_URL);
+      const sb = createClient(conf.url || 'https://uabpevnjfcwidbjscowq.supabase.co', conf.publishableKey || 'sb_publishable_SHH7EV0MT5grOTdCFM-V-w_FqPrtzPh',
+        { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+      const { data } = await sb.auth.getSession();
+      if (!data?.session) { location.replace('./?locked=1'); return; }
+      const fonte = localStorage.getItem(LS.fonte) || 'br';
+      $('fonte').innerHTML = FONTES.map(f => `<option value="${f[0]}" ${f[0] === fonte ? 'selected' : ''}>${esc(f[1])}</option>`).join('');
+      $('fonte').onchange = () => { localStorage.setItem(LS.fonte, $('fonte').value); grupo = 'Todos'; carregarLista($('fonte').value); };
+      $('busca').oninput = desenha;
+      $('ant').onclick = () => pular(-1); $('prox').onclick = () => pular(1);
+      await carregarLista(fonte);
+      const ult = JSON.parse(localStorage.getItem(LS.ult) || 'null');
+      if (ult) { atual = ult; $('nomeAgora').textContent = ult.nome + ' (último)'; $('vazioTela').textContent = 'Toque no canal para continuar: ' + ult.nome; desenha(); }
+    })();
+  </script>
+</body>
+</html>
