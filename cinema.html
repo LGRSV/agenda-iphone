@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0a0a0a">
+  <meta name="app-page" content="cinema.html">
+  <title>Cinema</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0a0a0a;--card:#181818;--line:#2a2a2a;--text:#f2f2f2;--muted:#9a9a9a;--acc:#e50914}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--text);font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
+      padding-bottom:calc(env(safe-area-inset-bottom) + 30px);overflow-x:hidden}
+    header{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 10px) 18px 10px;
+      background:linear-gradient(#000e,#0000)}
+    header a{color:var(--muted);text-decoration:none;font-size:26px;line-height:1;padding:2px 6px}
+    h1{font-size:22px;margin:0;font-weight:800;color:var(--acc);letter-spacing:.02em}
+    header .sp{flex:1}
+    input[type=search]{background:#000a;border:1px solid #444;color:var(--text);border-radius:6px;padding:8px 10px;font-size:14px;width:min(260px,40vw)}
+    button{border:0;border-radius:6px;padding:8px 14px;font-size:14px;font-weight:600;cursor:pointer;background:#333;color:#fff}
+    button.play{background:#fff;color:#000}
+    button.verm{background:var(--acc)}
+    .hero{position:relative;height:min(56vw,62vh);min-height:320px;display:flex;align-items:flex-end;margin-top:-62px;background:#111 center/cover no-repeat}
+    .hero::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#000d 0%,#0006 45%,#0000 70%),linear-gradient(0deg,var(--bg) 0%,#0000 35%)}
+    .hero .info{position:relative;z-index:1;padding:0 4vw 6vh;max-width:640px}
+    .hero h2{font-size:clamp(26px,5vw,52px);margin:0 0 10px;font-weight:800;text-shadow:0 2px 8px #000}
+    .hero p{color:#ddd;margin:0 0 16px;line-height:1.45;text-shadow:0 1px 4px #000}
+    .linha{margin:22px 0 0}
+    .linha h3{font-size:18px;margin:0 4vw 8px;font-weight:700}
+    .trilho{display:flex;gap:8px;overflow-x:auto;padding:4px 4vw 12px;scroll-snap-type:x mandatory;scrollbar-width:none}
+    .trilho::-webkit-scrollbar{display:none}
+    .card{flex:none;width:clamp(150px,20vw,260px);scroll-snap-align:start;cursor:pointer;position:relative;transition:transform .15s}
+    .card:hover{transform:scale(1.05);z-index:2}
+    .card .img{aspect-ratio:16/9;border-radius:6px;background:#222 center/cover no-repeat;position:relative;overflow:hidden}
+    .card .img span{position:absolute;inset:auto 0 0 0;padding:18px 8px 6px;font-size:12.5px;font-weight:600;background:linear-gradient(#0000,#000d)}
+    .card .prog{position:absolute;left:0;bottom:0;height:3px;background:var(--acc)}
+    .card small{display:block;color:var(--muted);font-size:11.5px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .vazio{color:var(--muted);padding:6px 4vw 0;font-size:13.5px;line-height:1.5}
+    .camada{position:fixed;inset:0;z-index:50;background:#000;display:none;flex-direction:column}
+    .camada.on{display:flex}
+    .camada .topo{display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px}
+    .camada .topo b{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .camada video{flex:1;width:100%;min-height:0;background:#000}
+    .modal{position:fixed;inset:0;z-index:40;background:#000b;display:none;align-items:flex-start;justify-content:center;overflow:auto;padding:5vh 10px}
+    .modal.on{display:flex}
+    .caixa{background:var(--card);border-radius:10px;width:min(760px,100%);overflow:hidden}
+    .caixa .capa{aspect-ratio:16/7;background:#222 center/cover no-repeat;position:relative}
+    .caixa .capa::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,var(--card),#0000 60%)}
+    .caixa .corpo{padding:0 20px 20px}
+    .caixa h2{margin:-30px 0 12px;position:relative;font-size:26px}
+    .ep{display:flex;gap:12px;align-items:center;padding:10px 6px;border-top:1px solid var(--line);cursor:pointer;border-radius:6px}
+    .ep:hover{background:#222}
+    .ep .n{color:var(--muted);width:26px;text-align:center;font-size:18px}
+    .ep .im{width:130px;aspect-ratio:16/9;border-radius:4px;background:#222 center/cover no-repeat;flex:none}
+    .ep .t{flex:1;min-width:0}
+    .ep .t div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .ep small{color:var(--muted)}
+    .temp{margin:14px 0 4px;color:var(--muted);font-weight:600}
+    label{display:block;color:var(--muted);font-size:13px;margin:12px 0 4px}
+    select,input[type=text]{background:#000;border:1px solid #444;color:#fff;border-radius:6px;padding:9px 10px;font-size:15px;width:100%}
+    .barrinha{height:8px;background:#333;border-radius:4px;overflow:hidden;margin-top:6px}
+    .barrinha i{display:block;height:100%;width:0;background:var(--acc)}
+    .nota{color:var(--muted);font-size:12px;line-height:1.5;margin:26px 4vw 0}
+    @media(max-width:700px){.hero{height:auto;min-height:72vw}.card{width:42vw}}
+  </style>
+  <script>(function(){try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||!/^sb-.*-auth-token$/.test(k))continue;var r=JSON.parse(localStorage.getItem(k)||'null'),s=r&&(r.currentSession||r.session||r);if(s&&(s.refresh_token||s.access_token))return;}}catch(_){}location.replace('./?locked=1');})();</script>
+</head>
+<body>
+  <header>
+    <a href="./" id="voltar" aria-label="Voltar">&lsaquo;</a>
+    <h1>CINEMA</h1><span class="sp"></span>
+    <input type="search" id="busca" placeholder="Buscar" autocomplete="off">
+    <button id="btEnviar" class="verm" style="display:none">+ Enviar</button>
+  </header>
+  <section class="hero" id="hero"><div class="info" id="heroInfo"></div></section>
+  <main id="linhas"></main>
+  <p class="nota" id="nota"></p>
+
+  <div class="camada" id="player">
+    <div class="topo"><button id="fechar">&larr; Voltar</button><b id="pTitulo"></b><button id="pProx" style="display:none">Próximo episódio &rarr;</button></div>
+    <video id="video" controls playsinline autoplay></video>
+  </div>
+
+  <div class="modal" id="mSerie"><div class="caixa"><div class="capa" id="sCapa"></div><div class="corpo">
+    <h2 id="sTitulo"></h2><div id="sEps"></div><p style="text-align:right;margin:14px 0 0"><button id="sFechar">Fechar</button></p></div></div></div>
+
+  <div class="modal" id="mEnviar"><div class="caixa"><div class="corpo" style="padding-top:20px">
+    <h2 style="margin:0 0 6px">Enviar para o Cinema</h2>
+    <div class="vazio" style="padding:0">Os arquivos vão para a pasta Vídeos\Cinema do PC. MKV, AVI e MOV são convertidos sozinhos para tocar aqui.</div>
+    <label>Onde guardar</label>
+    <select id="eDest"><option value="filmes">Filmes</option><option value="series">Série (episódios)</option><option value="videos">Vídeos</option></select>
+    <div id="eSerieBox" style="display:none"><label>Nome da série</label><input type="text" id="eSerie" list="eSeries" placeholder="Ex.: Breaking Bad"><datalist id="eSeries"></datalist></div>
+    <label>Arquivos</label><input type="file" id="eArq" multiple accept="video/*,.mkv,.avi,.mov,.wmv,.flv,.ts,.mpg,.m4v">
+    <div id="eStatus" class="vazio" style="padding:8px 0 0"></div><div class="barrinha"><i id="eBarra"></i></div>
+    <p style="text-align:right;margin:16px 0 0"><button id="eFechar">Fechar</button> <button id="eIr" class="verm">Enviar</button></p>
+  </div></div></div>
+
+  <script src="./supabase-project-config.js?v=1"></script>
+  <script type="module">
+    const MODULE_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
+    const LOCAL = !!window.CINEMA_LOCAL;
+    const $ = id => document.getElementById(id);
+    const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const IA = 'https://archive.org';
+    const PROG = 'cinema_progresso';
+    const prog = JSON.parse(localStorage.getItem(PROG) || '{}');
+    let bib = { filmes: [], series: [], videos: [], convertendo: [] }, linhas = [], atual = null, fila = [];
+
+    const LINHAS_IA = [
+      ['Clássicos mais vistos', 'collection:(feature_films)'],
+      ['Terror clássico', 'collection:(feature_films) AND subject:(horror)'],
+      ['Ficção científica', 'collection:(feature_films) AND subject:("science fiction" OR "sci-fi")'],
+      ['Comédia', 'collection:(feature_films) AND subject:(comedy)'],
+      ['Noir e suspense', 'collection:(feature_films) AND subject:(noir OR "film noir" OR thriller)'],
+      ['Faroeste', 'collection:(feature_films) AND subject:(western)'],
+      ['Charlie Chaplin e cinema mudo', 'collection:(feature_films) AND (chaplin OR "silent film" OR keaton)'],
+      ['Desenhos clássicos', 'collection:(classic_cartoons OR animationandcartoons)'],
+    ];
+
+    async function buscaIA(q, rows = 30) {
+      const u = `${IA}/advancedsearch.php?q=${encodeURIComponent(q + ' AND mediatype:(movies) AND format:(h.264 OR "512Kb MPEG4" OR MPEG4) AND NOT title:(sex)')}&fl[]=identifier&fl[]=title&fl[]=year&fl[]=description&sort[]=downloads+desc&rows=${rows}&output=json`;
+      try {
+        const d = await (await fetch(u)).json();
+        return (d.response?.docs || []).map(x => ({ tipo: 'ia', id: x.identifier, titulo: String(x.title || x.identifier).replace(/\s*\(\d{4}\)\s*$/, ''),
+          ano: x.year || '', desc: String(Array.isArray(x.description) ? x.description[0] : (x.description || '')).replace(/<[^>]+>/g, '').slice(0, 260),
+          capa: `${IA}/services/img/${x.identifier}` }));
+      } catch (_) { return []; }
+    }
+
+    const capaLocal = id => '/capa?c=' + encodeURIComponent(id);
+    const chave = it => it.tipo + ':' + it.id;
+
+    function card(it) {
+      const p = prog[chave(it)];
+      const pct = p && p.d ? Math.min(100, Math.round(p.t / p.d * 100)) : 0;
+      return `<div class="card" data-k="${esc(chave(it))}"><div class="img" style="background-image:url('${esc(it.capa)}')">
+        <span>${esc(it.titulo)}</span>${pct ? `<i class="prog" style="width:${pct}%"></i>` : ''}</div>
+        <small>${esc(it.sub || it.ano || '')}</small></div>`;
+    }
+
+    const porChave = new Map();
+    function desenha() {
+      const q = $('busca').value.trim().toLowerCase();
+      porChave.clear();
+      const html = [];
+      const cont = Object.values(prog).filter(p => p.d && p.t > 30 && p.t / p.d < .95).sort((a, b) => b.ts - a.ts).map(p => p.item).filter(Boolean);
+      const todas = [['Continuar assistindo', cont], ...linhas];
+      for (const [nome, itens] of todas) {
+        const lista = q ? itens.filter(i => (i.titulo + ' ' + (i.sub || '')).toLowerCase().includes(q)) : itens;
+        if (!lista.length) continue;
+        lista.forEach(i => porChave.set(chave(i), i));
+        html.push(`<section class="linha"><h3>${esc(nome)}</h3><div class="trilho">${lista.map(card).join('')}</div></section>`);
+      }
+      if (LOCAL && !bib.filmes.length && !bib.series.length && !bib.videos.length && !q)
+        html.unshift(`<section class="linha"><h3>Meus filmes e séries</h3><p class="vazio">Ainda vazio. Toque em <b>+ Enviar</b> ou coloque arquivos na pasta <b>Vídeos\\Cinema</b> do PC (Filmes, Séries\\Nome da série, Vídeos).</p></section>`);
+      if (bib.convertendo.length) html.unshift(`<p class="vazio">Convertendo para tocar aqui: ${esc(bib.convertendo.join(', '))}. Aparece sozinho quando terminar.</p>`);
+      $('linhas').innerHTML = html.join('') || '<p class="vazio">Nada encontrado.</p>';
+      document.querySelectorAll('.card').forEach(c => c.onclick = () => abrir(porChave.get(c.dataset.k)));
+    }
+
+    function heroi(it) {
+      if (!it) return;
+      $('hero').style.backgroundImage = `url('${it.capa}')`;
+      $('heroInfo').innerHTML = `<h2>${esc(it.titulo)}</h2><p>${esc(it.desc || it.sub || '')}</p><button class="play" id="heroPlay">&#9654; Assistir</button>`;
+      $('heroPlay').onclick = () => abrir(it);
+    }
+
+    function abrir(it) {
+      if (!it) return;
+      if (it.tipo === 'serie') return abrirSerie(it);
+      tocar(it, []);
+    }
+
+    function abrirSerie(s) {
+      $('sCapa').style.backgroundImage = `url('${s.capa}')`;
+      $('sTitulo').textContent = s.titulo;
+      let html = '', temp = null;
+      s.eps.forEach((e, i) => {
+        if (e.temporada !== temp) { temp = e.temporada; if (temp) html += `<div class="temp">${esc(temp)}</div>`; }
+        const p = prog['local:' + e.id];
+        html += `<div class="ep" data-i="${i}"><span class="n">${i + 1}</span><span class="im" style="background-image:url('${capaLocal(e.id)}')"></span>
+          <span class="t"><div>${esc(e.titulo)}</div><small>${p && p.d ? Math.round(p.t / p.d * 100) + '% assistido' : ''}</small></span></div>`;
+      });
+      $('sEps').innerHTML = html;
+      $('sEps').querySelectorAll('.ep').forEach(el => el.onclick = () => {
+        const i = +el.dataset.i; $('mSerie').classList.remove('on');
+        const eps = s.eps.map(e => ({ tipo: 'local', id: e.id, titulo: s.titulo + ' · ' + e.titulo, capa: capaLocal(e.id), sub: s.titulo }));
+        tocar(eps[i], eps.slice(i + 1));
+      });
+      $('mSerie').classList.add('on');
+    }
+
+    async function fonte(it) {
+      if (it.tipo === 'local') return '/arquivo?c=' + encodeURIComponent(it.id);
+      const m = await (await fetch(`${IA}/metadata/${it.id}`)).json();
+      const mp4 = (m.files || []).filter(f => /\.(mp4|m4v|webm)$/i.test(f.name)).sort((a, b) => (+b.size || 0) - (+a.size || 0));
+      const f = mp4.find(f => /h\.264/i.test(f.format || '') && +f.size < 3e9) || mp4[0];
+      if (!f) { const o = (m.files || []).find(f => /\.ogv$/i.test(f.name)); if (o) return `/download/${it.id}/${encodeURIComponent(o.name)}`; throw new Error('sem vídeo'); }
+      return `${IA}/download/${it.id}/${encodeURIComponent(f.name).replace(/%2F/g, '/')}`;
+    }
+
+    async function tocar(it, proximos) {
+      atual = it; fila = proximos || [];
+      $('pTitulo').textContent = it.titulo; $('pProx').style.display = fila.length ? '' : 'none';
+      $('player').classList.add('on');
+      const v = $('video');
+      try { v.src = await fonte(it); } catch (e) { $('pTitulo').textContent = it.titulo + ' (não abriu)'; return; }
+      const p = prog[chave(it)];
+      v.onloadedmetadata = () => { if (p && p.t > 30 && p.t / (v.duration || 1) < .95) v.currentTime = p.t; };
+      v.play().catch(() => {});
+    }
+
+    function salvar() {
+      const v = $('video');
+      if (!atual || !v.duration || !isFinite(v.duration)) return;
+      prog[chave(atual)] = { t: Math.floor(v.currentTime), d: Math.floor(v.duration), ts: Date.now(), item: atual };
+      localStorage.setItem(PROG, JSON.stringify(prog));
+    }
+
+    function fechar() { salvar(); const v = $('video'); v.pause(); v.removeAttribute('src'); v.load(); $('player').classList.remove('on'); atual = null; desenha(); }
+
+    async function carregarLocal() {
+      if (!LOCAL) return;
+      try { bib = await (await fetch('/api/biblioteca', { cache: 'no-store' })).json(); } catch (_) { return; }
+      const f = bib.filmes.map(x => ({ tipo: 'local', id: x.id, titulo: x.titulo, capa: capaLocal(x.id), sub: 'Meu filme' }));
+      const s = bib.series.map(x => ({ tipo: 'serie', id: x.id, titulo: x.titulo, capa: capaLocal(x.id), sub: `${x.eps.length} episódio${x.eps.length > 1 ? 's' : ''}`, eps: x.eps }));
+      const vv = bib.videos.map(x => ({ tipo: 'local', id: x.id, titulo: x.titulo, capa: capaLocal(x.id), sub: 'Meu vídeo' }));
+      linhas = linhas.filter(l => !l.local);
+      const minhas = [['Meus filmes', f], ['Minhas séries', s], ['Meus vídeos', vv]].filter(l => l[1].length).map(l => Object.assign(l, { local: true }));
+      linhas = [...minhas, ...linhas];
+      $('eSeries').innerHTML = bib.series.map(x => `<option value="${esc(x.titulo)}">`).join('');
+      if (bib.convertendo.length) setTimeout(() => carregarLocal().then(desenha), 15000);
+    }
+
+    function enviar() {
+      const arqs = [...$('eArq').files];
+      if (!arqs.length) { $('eStatus').textContent = 'Escolha os arquivos.'; return; }
+      let pasta = $('eDest').value;
+      if (pasta === 'series') { const n = $('eSerie').value.trim(); if (!n) { $('eStatus').textContent = 'Diga o nome da série.'; return; } pasta = 'series/' + n; }
+      const total = arqs.reduce((a, f) => a + f.size, 0); let feito = 0, i = 0;
+      $('eIr').disabled = true;
+      const proximo = () => {
+        if (i >= arqs.length) { $('eStatus').textContent = `Pronto: ${arqs.length} arquivo(s) enviado(s).`; $('eIr').disabled = false; $('eArq').value = ''; carregarLocal().then(desenha); return; }
+        const f = arqs[i]; const xhr = new XMLHttpRequest();
+        xhr.open('PUT', `/api/enviar?pasta=${encodeURIComponent(pasta)}&nome=${encodeURIComponent(f.name)}`);
+        xhr.upload.onprogress = e => { $('eBarra').style.width = Math.round((feito + e.loaded) / total * 100) + '%'; $('eStatus').textContent = `Enviando ${i + 1}/${arqs.length}: ${f.name}`; };
+        xhr.onload = () => { if (xhr.status !== 200) { $('eStatus').textContent = 'Erro ao enviar ' + f.name + ': ' + xhr.responseText; $('eIr').disabled = false; return; } feito += f.size; i++; proximo(); };
+        xhr.onerror = () => { $('eStatus').textContent = 'Falhou a conexão com o PC.'; $('eIr').disabled = false; };
+        xhr.send(f);
+      };
+      proximo();
+    }
+
+    (async () => {
+      if (!LOCAL) {
+        const conf = window.getSupabaseAgendaConfig ? window.getSupabaseAgendaConfig() : (window.AgendaSupabaseConfig || {});
+        const { createClient } = await import(MODULE_URL);
+        const sb = createClient(conf.url || 'https://uabpevnjfcwidbjscowq.supabase.co', conf.publishableKey || 'sb_publishable_SHH7EV0MT5grOTdCFM-V-w_FqPrtzPh',
+          { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+        const { data } = await sb.auth.getSession();
+        if (!data?.session) { location.replace('./?locked=1'); return; }
+        $('nota').innerHTML = 'Clássicos em domínio público do Internet Archive, sem anúncios. Seus próprios filmes, séries e vídeos aparecem no Cinema do PC: atalho <b>Cinema</b> na Área de Trabalho ou, no Wi-Fi de casa, <b>http://192.168.0.5:8790/cinema</b>.';
+      } else {
+        $('voltar').href = '/'; $('voltar').title = 'TV';
+        $('btEnviar').style.display = '';
+        $('nota').innerHTML = 'Cinema do PC: seus arquivos ficam em Vídeos\\Cinema. Clássicos em domínio público do Internet Archive, sem anúncios.';
+      }
+      $('busca').oninput = desenha;
+      $('fechar').onclick = fechar;
+      $('pProx').onclick = () => { salvar(); const [n, ...r] = fila; if (n) tocar(n, r); };
+      $('video').onended = () => { salvar(); if (fila.length) $('pProx').onclick(); };
+      setInterval(() => { if (atual) salvar(); }, 5000);
+      $('sFechar').onclick = () => $('mSerie').classList.remove('on');
+      $('btEnviar').onclick = () => { $('eStatus').textContent = ''; $('eBarra').style.width = '0'; $('mEnviar').classList.add('on'); };
+      $('eFechar').onclick = () => $('mEnviar').classList.remove('on');
+      $('eDest').onchange = () => $('eSerieBox').style.display = $('eDest').value === 'series' ? '' : 'none';
+      $('eIr').onclick = enviar;
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('player').classList.contains('on')) fechar(); $('mSerie').classList.remove('on'); $('mEnviar').classList.remove('on'); } });
+
+      const ia = await Promise.all(LINHAS_IA.map(([n, q]) => buscaIA(q).then(r => [n, r])));
+      linhas = ia;
+      await carregarLocal();
+      desenha();
+      const destaque = linhas.find(l => l.local)?.[1]?.[0] || ia[0][1][Math.floor(Math.random() * Math.min(10, ia[0][1].length))];
+      heroi(destaque);
+    })();
+  </script>
+</body>
+</html>
