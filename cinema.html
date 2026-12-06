@@ -122,7 +122,7 @@
       try {
         const d = await (await fetch(u)).json();
         return (d.response?.docs || []).map(x => ({ tipo: 'ia', id: x.identifier, titulo: String(x.title || x.identifier).replace(/\s*\(\d{4}\)\s*$/, ''),
-          ano: x.year || '', desc: String(Array.isArray(x.description) ? x.description[0] : (x.description || '')).replace(/<[^>]+>/g, '').slice(0, 260),
+          ano: x.year || '', desc: String(Array.isArray(x.description) ? x.description[0] : (x.description || '')).replace(/<[^>]+>/g, '').replace(/https?:\/\/\S+/g, '').trim().slice(0, 260),
           capa: `${IA}/services/img/${x.identifier}` }));
       } catch (_) { return []; }
     }
