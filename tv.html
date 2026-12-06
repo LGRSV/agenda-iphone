@@ -44,6 +44,16 @@
     .fav.on{color:var(--star)}
     .nota{color:var(--muted);font-size:12px;line-height:1.5;margin:14px 2px 0}
     .vazio{color:var(--muted);text-align:center;padding:30px 10px;grid-column:1/-1}
+    .modal{position:fixed;inset:0;z-index:30;background:#000b;display:none;align-items:center;justify-content:center;padding:16px}
+    .modal.on{display:flex}
+    .caixa{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;width:min(460px,100%)}
+    .caixa h2{margin:0 0 12px;font-size:19px}
+    .caixa label{display:block;color:var(--muted);font-size:12.5px;margin:10px 0 4px}
+    .caixa input{width:100%;background:#0f1216;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px 12px;font-size:15px}
+    .abas{display:flex;gap:6px;flex-wrap:wrap}
+    .dica{color:var(--muted);font-size:12px;line-height:1.45;margin:12px 0 0}
+    .erro{color:#ff8f86;font-size:13px;margin:6px 0 0;min-height:1em}
+    .acoes{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
     @media(min-width:1000px){body{max-width:1600px}.layout{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(330px,1fr);gap:18px;align-items:start}.player{top:10px}.lado{max-height:calc(100vh - 90px);overflow-y:auto;padding-right:4px}.lista{grid-template-columns:1fr}.tela{max-height:calc(100vh - 150px)}}
   </style>
   <script>(function(){try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||!/^sb-.*-auth-token$/.test(k))continue;var r=JSON.parse(localStorage.getItem(k)||'null'),s=r&&(r.currentSession||r.session||r);if(s&&(s.refresh_token||s.access_token))return;}}catch(_){}location.replace('./?locked=1');})();</script>
@@ -51,8 +61,23 @@
 <body>
   <header>
     <a href="./" aria-label="Voltar para a agenda">&lsaquo;</a>
-    <div><h1>TV</h1><p class="sub" id="estado">Carregando canais…</p></div>
+    <div style="flex:1"><h1>TV</h1><p class="sub" id="estado">Carregando canais…</p></div>
+    <button id="btEntrar" class="on">Entrar</button>
   </header>
+  <div class="modal" id="mEntrar"><div class="caixa">
+    <h2>Entrar numa lista</h2>
+    <div class="abas"><button id="abaSrv" class="on">Servidor, usuário e senha</button><button id="abaUrl">Link da lista (M3U)</button></div>
+    <div id="boxSrv">
+      <label>Servidor</label><input id="eSrv" placeholder="http://servidor:porta" autocomplete="off">
+      <label>Usuário</label><input id="eUsr" autocomplete="off">
+      <label>Senha</label><input id="eSen" type="password" autocomplete="new-password">
+    </div>
+    <div id="boxUrl" style="display:none"><label>Link da lista</label><input id="eUrl" placeholder="https://…/lista.m3u" autocomplete="off"></div>
+    <label>Nome para mostrar</label><input id="eNome" placeholder="Minha lista" autocomplete="off">
+    <p class="dica">É assim que funciona um app de IPTV: o servidor (ou o link) entrega a lista de canais e o app toca. Os dados ficam só neste aparelho.</p>
+    <p class="erro" id="eErro"></p>
+    <div class="acoes"><button id="eFechar">Cancelar</button><button id="eIr" class="on">Entrar</button></div>
+  </div></div>
   <div class="layout">
   <div class="player">
     <div class="tela">
@@ -135,7 +160,8 @@
         let txt = (!forcar && c && Date.now() - c.t < 12 * 3600e3) ? c.txt : null;
         if (!txt) {
           try {
-            txt = await (await fetch(url, { cache: 'no-store' })).text();
+            const viaPc = window.TV_LOCAL && !/^https:\/\/(iptv-org\.github\.io|raw\.githubusercontent\.com)\//i.test(url);
+            txt = await (await fetch(viaPc ? '/p?cru=1&u=' + encodeURIComponent(url) : url, { cache: 'no-store' })).text();
             try { localStorage.setItem(ck, JSON.stringify({ t: Date.now(), txt })); } catch (_) {}   // lista grande não cabe: baixa de novo
           } catch (e) { txt = c?.txt || ''; }
         }
@@ -236,8 +262,42 @@
         const { data } = await sb.auth.getSession();
         if (!data?.session) { location.replace('./?locked=1'); return; }
       }
+      // listas que o próprio usuário adicionou (servidor+usuário+senha ou link M3U), guardadas só neste aparelho
+      const EXTRA = 'tv_listas';
+      const extras = () => JSON.parse(localStorage.getItem(EXTRA) || '[]');
+      extras().forEach(x => FONTES.unshift([x.k, x.nome, [x.url]]));
+      const seletor = sel => { $('fonte').innerHTML = FONTES.map(f => `<option value="${f[0]}" ${f[0] === sel ? 'selected' : ''}>${esc(f[1])}</option>`).join(''); };
       const fonte = localStorage.getItem(LS.fonte) || 'tudopt';
-      $('fonte').innerHTML = FONTES.map(f => `<option value="${f[0]}" ${f[0] === fonte ? 'selected' : ''}>${esc(f[1])}</option>`).join('');
+      seletor(fonte);
+      let modo = 'srv';
+      const aba = m => { modo = m; $('abaSrv').classList.toggle('on', m === 'srv'); $('abaUrl').classList.toggle('on', m === 'url');
+        $('boxSrv').style.display = m === 'srv' ? '' : 'none'; $('boxUrl').style.display = m === 'url' ? '' : 'none'; };
+      $('abaSrv').onclick = () => aba('srv'); $('abaUrl').onclick = () => aba('url');
+      $('btEntrar').onclick = () => { $('eErro').textContent = ''; $('mEntrar').classList.add('on'); };
+      $('eFechar').onclick = () => $('mEntrar').classList.remove('on');
+      $('eIr').onclick = async () => {
+        let url;
+        if (modo === 'srv') {
+          const s = $('eSrv').value.trim().replace(/\/+$/, ''), u = $('eUsr').value.trim(), p = $('eSen').value;
+          if (!/^https?:\/\//i.test(s) || !u || !p) { $('eErro').textContent = 'Preencha servidor (com http://), usuário e senha.'; return; }
+          url = `${s}/get.php?username=${encodeURIComponent(u)}&password=${encodeURIComponent(p)}&type=m3u_plus&output=m3u8`;
+        } else {
+          url = $('eUrl').value.trim();
+          if (!/^https?:\/\//i.test(url)) { $('eErro').textContent = 'Cole o link completo da lista (começa com http).'; return; }
+        }
+        $('eErro').textContent = 'Conferindo a lista…';
+        try {
+          const txt = await (await fetch(window.TV_LOCAL ? '/p?cru=1&u=' + encodeURIComponent(url) : url)).text();
+          if (!/#EXTM3U|#EXTINF/.test(txt)) throw new Error('não veio lista');
+        } catch (e) {
+          $('eErro').textContent = window.TV_LOCAL || /^https:/i.test(url) ? 'Não consegui abrir essa lista (dados errados ou servidor fora do ar).'
+            : 'Servidor com http só abre na TV do PC (atalho TV local).'; return;
+        }
+        const k = 'x' + Date.now().toString(36), nome = $('eNome').value.trim() || (modo === 'srv' ? 'Meu servidor' : 'Minha lista');
+        localStorage.setItem(EXTRA, JSON.stringify([...extras(), { k, nome, url }]));
+        FONTES.unshift([k, nome, [url]]); seletor(k); localStorage.setItem(LS.fonte, k);
+        $('mEntrar').classList.remove('on'); grupo = 'Todos'; carregarLista(k);
+      };
       $('fonte').onchange = () => { localStorage.setItem(LS.fonte, $('fonte').value); grupo = 'Todos'; carregarLista($('fonte').value); };
       $('busca').oninput = () => { limite = PAGINA; desenha(); };
       $('ant').onclick = () => pular(-1); $('prox').onclick = () => pular(1);
