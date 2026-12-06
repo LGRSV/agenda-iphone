@@ -51,7 +51,26 @@
   let internalWrite = false;
   let timer = 0;
   let realtime = null;
+  let realtimeOk = false;
   let lastError = '';
+  // Economia de tráfego (06/12/2026: o projeto estourou a cota de saída do
+  // Supabase porque cada aba baixava a agenda inteira, ~1,8 MB, a cada 60 s).
+  // Agora o ciclo só pergunta a versão de cada documento (poucos bytes) e baixa
+  // apenas o que mudou. As versões conhecidas ficam numa chave própria, presa ao
+  // dono da agenda: trocou de conta, tudo é baixado de novo.
+  const VERSIONS_KEY = 'agenda_shared_versions_v1';
+  const knownVersions = () => {
+    const v = json(localStorage.getItem(VERSIONS_KEY) || '{}', {});
+    return v && v.owner === ownerId() && v.v && typeof v.v === 'object' ? v.v : {};
+  };
+  const saveVersions = patch => originalSetItem.call(localStorage, VERSIONS_KEY, JSON.stringify({ owner: ownerId(), v: { ...knownVersions(), ...patch } }));
+  // Falhas seguidas (ex.: 402 de cota, sem rede) aumentam a espera entre as
+  // tentativas automáticas: 1, 2, 4, 8, 16 e no máximo 30 min. Sucesso zera.
+  const BACKOFF_MIN = 60000, BACKOFF_MAX = 30 * 60000;
+  let falhas = 0, esperaAte = 0;
+  const emEspera = () => Date.now() < esperaAte;
+  const registrarFalha = () => { falhas++; esperaAte = Date.now() + Math.min(BACKOFF_MAX, BACKOFF_MIN * 2 ** (falhas - 1)); };
+  const registrarSucesso = () => { falhas = 0; esperaAte = 0; };
 
   const json = (value, fallback) => { try { const v = JSON.parse(value); return v == null ? fallback : v; } catch (_) { return fallback; } };
   const cfg = () => json(localStorage.getItem(CONFIG_KEY) || '{}', {});
@@ -286,10 +305,16 @@
             ? { ...base, [NESTED_IN_SETTINGS[key]]: payload }
             : { ...base, ...(payload && typeof payload === 'object' ? payload : {}) };
         }
-        const { error } = await sb.from('agenda_documents').upsert({
+        const { data: up, error } = await sb.from('agenda_documents').upsert({
           user_id: ownerId(), document_key: dbKey, payload: dbPayload, device_id: deviceId()
-        }, { onConflict: 'user_id,document_key' });
+        }, { onConflict: 'user_id,document_key' }).select('version');
         if (error) throw error;
+        // Depois do envio o servidor tem exatamente a cópia local, então a nova
+        // versão já é "conhecida" e o próximo ciclo não baixa de volta. Exceção:
+        // settings, que pode trazer campos gravados por outro aparelho (base
+        // acima) — esse fica para o ciclo baixar.
+        const novaVersao = Array.isArray(up) && up[0] ? up[0].version : null;
+        if (dbKey !== 'settings' && novaVersao != null) saveVersions({ [dbKey]: novaVersao });
         pushed.push(key);
       }
       const d = dirty(); pushed.forEach(k => delete d[k]); saveDirty(d);
@@ -300,11 +325,14 @@
     } finally { syncing = false; render(); }
   }
 
-  async function pullAll() {
+  // Baixa a agenda inteira (keys = null) ou só os documentos indicados.
+  async function pullDocs(keys = null) {
     const sb = await requireAccess();
     syncing = true; render('Baixando…');
     try {
-      const { data, error } = await sb.from('agenda_documents').select('document_key,payload,version,updated_at').eq('user_id', ownerId());
+      let query = sb.from('agenda_documents').select('document_key,payload,version').eq('user_id', ownerId());
+      if (keys) query = query.in('document_key', keys);
+      const { data, error } = await query;
       if (error) throw error;
       let changed = false;
       for (const row of data || []) {
@@ -321,10 +349,49 @@
         const after = JSON.stringify(row.payload ?? DOCUMENTS[row.document_key][1]);
         if (before !== after) { write(row.document_key, row.payload); changed = true; }
       }
-      saveDirty({}); saveCfg({ lastSyncAt: new Date().toISOString() }); lastError = '';
+      const vers = {};
+      for (const row of data || []) if (row.version != null) vers[row.document_key] = row.version;
+      if (keys) saveVersions(vers);
+      else originalSetItem.call(localStorage, VERSIONS_KEY, JSON.stringify({ owner: ownerId(), v: vers }));
+      if (keys) { const d = dirty(); keys.forEach(k => delete d[k]); saveDirty(d); }
+      else saveDirty({});
+      saveCfg({ lastSyncAt: new Date().toISOString() }); lastError = '';
       if (changed) notifySync('all');
       return data || [];
     } finally { syncing = false; render(); }
+  }
+  const pullAll = () => pullDocs(null);
+
+  // Ciclo leve: pergunta só document_key + version (algumas centenas de bytes)
+  // e baixa apenas os documentos cuja versão mudou. Não roda com a aba em
+  // segundo plano nem enquanto houver envio pendente (a fila de envio mescla
+  // com o servidor). force = ação do usuário/aviso do realtime: ignora a espera
+  // crescente, mas nunca a aba escondida.
+  let checando = false;
+  async function checkVersions({ force = false } = {}) {
+    if (checando || syncing || !session?.user || !ownerId() || document.hidden) return;
+    if (!force && emEspera()) return;
+    if (Object.keys(dirty()).some(k => DOCUMENTS[k])) return;
+    checando = true;
+    try {
+      const sb = await requireAccess();
+      const { data, error } = await sb.from('agenda_documents').select('document_key,version').eq('user_id', ownerId());
+      if (error) throw error;
+      const known = knownVersions();
+      const changed = (data || [])
+        .filter(r => DOCUMENTS[r.document_key])
+        .filter(r => known[r.document_key] !== r.version || (MERGE_KEYS.has(r.document_key) && isEmptyPayload(read(r.document_key))))
+        .map(r => r.document_key);
+      if (changed.length) await pullDocs(changed);
+      registrarSucesso();
+      if (lastError) { lastError = ''; render(); }
+    } catch (error) {
+      registrarFalha();
+      lastError = String(error?.message || error || 'Erro de sincronização');
+      syncing = false; render();
+      if (falhas === 1) toast(`Supabase: ${lastError}`);
+    } finally { checando = false; }
+    if (!realtimeOk && !emEspera() && Date.now() - ultimaInscricao > 10 * 60000) subscribe().catch(() => {});
   }
 
   // Envios automáticos em fila: dois pushDocs sobrepostos fazem read-modify-write
@@ -366,24 +433,26 @@
     Storage.prototype.removeItem = removeItem;
   }
 
+  // Realtime só de "carimbos" (agenda_doc_stamps: documento + versão, preenchida
+  // por gatilho no banco). Antes a inscrição era em agenda_documents e cada
+  // mudança reenviava a lista inteira de tarefas (~1,2 MB) para cada aparelho;
+  // agora chega um aviso de poucos bytes e o ciclo leve baixa só o que mudou.
+  // Sem a tabela de carimbos, o canal falha e o ciclo de 60 s continua valendo.
+  let ultimaInscricao = 0, avisoTimer = 0;
   async function subscribe() {
     const sb = await requireAccess();
-    if (realtime) await sb.removeChannel(realtime);
-    realtime = sb.channel(`agenda-shared-${ownerId()}`).on('postgres_changes', {
-      event: '*', schema: 'public', table: 'agenda_documents', filter: `user_id=eq.${ownerId()}`
+    ultimaInscricao = Date.now();
+    if (realtime) { try { await sb.removeChannel(realtime); } catch (_) {} realtime = null; }
+    realtimeOk = false;
+    realtime = sb.channel(`agenda-stamps-${ownerId()}`).on('postgres_changes', {
+      event: '*', schema: 'public', table: 'agenda_doc_stamps', filter: `user_id=eq.${ownerId()}`
     }, payload => {
-      const row = payload.new?.document_key ? payload.new : payload.old;
-      if (!row || !DOCUMENTS[row.document_key] || dirty()[row.document_key]) return;
-      if (String(row.device_id || '') === deviceId()) return;
-      const nextPayload = payload.eventType === 'DELETE' ? DOCUMENTS[row.document_key][1] : row.payload;
-      write(row.document_key, nextPayload);
-      if (row.document_key === 'settings' && nextPayload && typeof nextPayload === 'object') {
-        for (const [virtualDoc, field] of Object.entries(NESTED_IN_SETTINGS)) {
-          if (Object.prototype.hasOwnProperty.call(nextPayload, field)) write(virtualDoc, nextPayload[field]);
-        }
-      }
-      notifySync(row.document_key === 'settings' ? 'all' : row.document_key);
-    }).subscribe();
+      const row = payload.new || {};
+      if (!DOCUMENTS[row.document_key]) return;
+      if (row.version != null && knownVersions()[row.document_key] === row.version) return; // o próprio envio
+      clearTimeout(avisoTimer);
+      avisoTimer = setTimeout(() => { checkVersions({ force: true }).catch(() => {}); }, 1200);
+    }).subscribe(status => { realtimeOk = status === 'SUBSCRIBED'; });
   }
 
   function toast(message) {
@@ -431,12 +500,11 @@
   // Rede/realtime do iOS cai silenciosamente quando o app fica em segundo
   // plano. Sem isso, o dispositivo podia ficar horas com dados desatualizados
   // e, ao voltar, um push automático (markDirty) sobrescrevia o servidor com
-  // esse estado velho. Isso reconecta e busca o que houver de novo sempre que
-  // o app volta ao primeiro plano, além de um pull periódico de segurança.
+  // esse estado velho. Ao voltar ao primeiro plano faz a checagem leve de
+  // versão (e reconecta o realtime se caiu); a cada 60 s, só com a aba visível.
   function resyncIfLinked() {
-    if (syncing || !session?.user || !ownerId()) return;
-    pullAll().catch(() => {});
-    subscribe().catch(() => {});
+    if (!realtimeOk) ultimaInscricao = 0; // voltou do segundo plano: pode reinscrever já
+    checkVersions({ force: true }).catch(() => {});
   }
 
   async function boot() {
@@ -445,13 +513,17 @@
     try {
       await getClient();
       if (session?.user && cfg().workspaceOwnerId) {
-        await pullAll({ reload: false });
+        // Envio pendente de outra sessão: mantém o comportamento antigo (a nuvem
+        // vence). Sem pendência e com versões conhecidas: só o que mudou.
+        const pendente = Object.keys(dirty()).some(k => DOCUMENTS[k]);
+        if (pendente || !Object.keys(knownVersions()).length) await pullAll();
+        else await checkVersions({ force: true });
         await subscribe();
       }
-    } catch (error) { handle(error); }
+    } catch (error) { registrarFalha(); handle(error); }
     document.addEventListener('visibilitychange', () => { if (!document.hidden) resyncIfLinked(); });
     window.addEventListener('online', resyncIfLinked);
-    setInterval(() => { if (!Object.keys(dirty()).length) resyncIfLinked(); }, 60000);
+    setInterval(() => { checkVersions().catch(() => {}); }, 60000);
   }
 
   // getAccessToken: token da sessão atual (renovado pelo cliente se expirou), para
@@ -460,6 +532,6 @@
     try { const sb = await getClient(); const r = await sb.auth.getSession(); return r?.data?.session?.access_token || null; }
     catch (_) { return null; }
   };
-  window.SupabaseAgenda = { getConfig: cfg, openDialog, pushAll: () => pushDocs(), pullAll, pushDirty: syncNow, syncNow, getUser: () => session?.user || null, getAccessToken };
+  window.SupabaseAgenda = { getConfig: cfg, openDialog, pushAll: () => pushDocs(), pullAll: () => checkVersions({ force: true }), pullFull: pullAll, pushDirty: syncNow, syncNow, getUser: () => session?.user || null, getAccessToken };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
