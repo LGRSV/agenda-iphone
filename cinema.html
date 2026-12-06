@@ -118,7 +118,7 @@
     ];
 
     async function buscaIA(q, rows = 30) {
-      const u = `${IA}/advancedsearch.php?q=${encodeURIComponent(q + ' AND mediatype:(movies) AND format:(h.264 OR "512Kb MPEG4" OR MPEG4) AND NOT title:(sex)')}&fl[]=identifier&fl[]=title&fl[]=year&fl[]=description&sort[]=downloads+desc&rows=${rows}&output=json`;
+      const u = `${IA}/advancedsearch.php?q=${encodeURIComponent(q + ' AND mediatype:(movies) AND format:(h.264 OR "512Kb MPEG4" OR MPEG4) AND NOT title:(sex OR nudist OR nude OR molester OR nazi OR "concentration camps" OR "public domain movies")')}&fl[]=identifier&fl[]=title&fl[]=year&fl[]=description&sort[]=downloads+desc&rows=${rows}&output=json`;
       try {
         const d = await (await fetch(u)).json();
         return (d.response?.docs || []).map(x => ({ tipo: 'ia', id: x.identifier, titulo: String(x.title || x.identifier).replace(/\s*\(\d{4}\)\s*$/, ''),
