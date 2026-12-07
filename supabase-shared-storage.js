@@ -17,6 +17,9 @@
   // O token só existe aqui (no servidor fica o hash). pronto = já fez a carga inicial neste aparelho.
   const PC_KEY = 'agenda_pc_servidor_v1';
   const PC_URL_FILE = './servidor-pc.json';
+  // Ponte na Vercel para redes que bloqueiam o túnel (ex.: rede da empresa). Ela lê o
+  // mesmo servidor-pc.json e repassa tudo ao PC; o token continua exigido pelo PC.
+  const PC_PONTE = 'https://agenda-ponte-pc.vercel.app';
   const DOCUMENTS = {
     tasks: ['agenda_lagares_v3', []],
     notes: ['agenda_notas_v1', {}],
@@ -180,10 +183,11 @@
 
   // PC: fetch com o token do pareamento. A URL do túnel muda quando o PC reinicia;
   // ela vem do servidor-pc.json do próprio site (ou do endereço digitado à mão).
-  let pcOnline = null, pcUrlBuscadaEm = 0;
+  let pcOnline = null, pcUrlBuscadaEm = 0, viaPonte = false;
   async function descobrirUrlPc(forcar = false) {
     const p = pcCfg();
     if (p.urlManual) return String(p.urlManual).replace(/\/$/, '');
+    if (viaPonte) return PC_PONTE;
     if (p.url && !forcar) return p.url;
     if (forcar && Date.now() - pcUrlBuscadaEm < 30000) return p.url || '';
     pcUrlBuscadaEm = Date.now();
@@ -216,7 +220,16 @@
       // Rede caiu ou o túnel mudou de endereço: busca o servidor-pc.json de novo e tenta uma vez.
       if (tentarOutraUrl && !pcCfg().urlManual) {
         const nova = await descobrirUrlPc(true);
-        if (nova && nova !== base) return pcFetch(path, { method, body, timeout, tentarOutraUrl: false });
+        if (nova && nova !== base && !viaPonte) {
+          try { return await pcFetch(path, { method, body, timeout, tentarOutraUrl: false }); }
+          catch (e) { if (e.status) throw e; }
+        }
+        // Túnel bloqueado nesta rede: tenta pela ponte da Vercel (fica nela até recarregar).
+        if (!viaPonte) {
+          viaPonte = true;
+          try { return await pcFetch(path, { method, body, timeout, tentarOutraUrl: false }); }
+          catch (e) { if (e.status) throw e; viaPonte = false; }
+        }
       }
       pcOnline = false;
       throw new Error('PC fora do ar, salvando no aparelho.');
@@ -667,9 +680,14 @@
     const base = await descobrirUrlPc(true);
     if (!base) throw new Error('Não achei o endereço do PC. Confira se o servidor está ligado ou digite o endereço.');
     let r;
-    try {
-      r = await fetch(`${base}/api/parear`, { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo }) });
-    } catch (_) { throw new Error('O PC não respondeu. Ele está ligado?'); }
+    const parear = b => fetch(`${b}/api/parear`, { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo }) });
+    try { r = await parear(base); }
+    catch (_) {
+      // Rede que bloqueia o túnel (ex.: empresa): pareia pela ponte e fixa a ponte neste aparelho.
+      if (manual || base === PC_PONTE) throw new Error('O PC não respondeu. Ele está ligado?');
+      try { r = await parear(PC_PONTE); } catch (__) { throw new Error('O PC não respondeu (nem pelo túnel nem pela ponte). Ele está ligado?'); }
+      originalSetItem.call(localStorage, PC_KEY, JSON.stringify({ ...pcCfg(), urlManual: PC_PONTE }));
+    }
     const data = await r.json().catch(() => ({}));
     if (!r.ok || !data.token) throw new Error(r.status === 429 ? 'Muitas tentativas. Espere 10 minutos.' : 'Código inválido ou vencido. Gere outro no PC.');
     savePc({ token: data.token, dono: data.dono, usuario: data.usuario, aparelho: data.aparelho, donos: data.donos || [], pronto: false, conectadoEm: new Date().toISOString() });
@@ -851,8 +869,27 @@
     laçoAvisos();
   }
 
+  // Link de um clique: .../agenda-iphone/#parear=ABCD-EFGH conecta este aparelho ao PC e baixa a agenda.
+  async function parearPeloLink() {
+    const m = /(?:^#|&)parear=([A-Z0-9]{4}-?[A-Z0-9]{4})/i.exec(location.hash || '');
+    if (!m) return false;
+    history.replaceState(null, '', location.pathname + location.search);
+    if (modoPc() && pcCfg().pronto) { toast('Este aparelho já está conectado ao PC.'); return false; }
+    try {
+      toast('Conectando ao PC…');
+      await conectarPc(m[1].toUpperCase(), '');
+      const servidor = await pcBackend.versions();
+      savePc({ pronto: true });
+      if (servidor.length) await pullAll();
+      toast('Conectado ao PC e agenda baixada.');
+      setTimeout(() => location.reload(), 900);
+      return true;
+    } catch (error) { toast(error.message || String(error)); return false; }
+  }
+
   async function boot() {
     patchStorage(); ensureUI();
+    if (typeof location !== 'undefined' && /parear=/i.test(location.hash || '') && await parearPeloLink()) return;
     new MutationObserver(ensureUI).observe(document.body, { childList: true, subtree: true });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) resyncIfLinked(); });
     window.addEventListener('online', resyncIfLinked);
