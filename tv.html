@@ -254,7 +254,8 @@
     }
 
     (async () => {
-      if (!window.TV_LOCAL) {   // no app: só com login; na TV local o servidor do PC só atende a rede de casa
+      // 07/12/2026: aparelho pareado com o servidor do PC já vale como login (o Supabase só servia para isso aqui)
+      if (!window.TV_LOCAL && !(window.LoginUnico && LoginUnico.pareado())) {   // no app: só com login; na TV local o servidor do PC só atende a rede de casa
         const conf = window.getSupabaseAgendaConfig ? window.getSupabaseAgendaConfig() : (window.AgendaSupabaseConfig || {});
         const { createClient } = await import(MODULE_URL);
         const sb = createClient(conf.url || 'https://uabpevnjfcwidbjscowq.supabase.co', conf.publishableKey || 'sb_publishable_SHH7EV0MT5grOTdCFM-V-w_FqPrtzPh',

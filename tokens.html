@@ -116,7 +116,11 @@
     }
 
     async function carregar() {
-      const { data, error } = await sb.from('jarvis_tokens_retrato').select('atualizado,dados').limit(1);
+      let data, error;
+      // 07/12/2026: aparelho pareado com o servidor do PC lê o retrato direto do PC (/api/tokens)
+      if (window.LoginUnico && LoginUnico.pareado()) {
+        try { const r = await LoginUnico.pedir('/api/tokens'); data = r.dados ? [r] : []; } catch (e) { error = e; }
+      } else ({ data, error } = await sb.from('jarvis_tokens_retrato').select('atualizado,dados').limit(1));
       if (error) { $('estado').textContent = 'Erro: ' + error.message; return; }
       if (!data || !data.length) { $('estado').textContent = 'Ainda sem dados'; $('conteudo').innerHTML = '<p class="vazio">O PC ainda não enviou o retrato. A tarefa “Jarvis - Tokens no app” envia a cada 15 minutos.</p>'; return; }
       dados = data[0].dados;
@@ -126,6 +130,7 @@
     }
 
     (async () => {
+      if (window.LoginUnico && LoginUnico.pareado()) { await carregar(); setInterval(carregar, 60000); return; }
       const conf = window.getSupabaseAgendaConfig ? window.getSupabaseAgendaConfig() : (window.AgendaSupabaseConfig || {});
       const { createClient } = await import(MODULE_URL);
       const URL_SB = conf.url || 'https://uabpevnjfcwidbjscowq.supabase.co';

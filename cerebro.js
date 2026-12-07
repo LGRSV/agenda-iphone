@@ -2,6 +2,7 @@
 // Nada do conteúdo do vault fica neste repositório: tudo vem na hora da Edge Function
 // jarvis-cerebro-app, que só responde ao dono logado (a tabela é fechada para o navegador).
 // O que for salvo aqui o PC baixa a cada 15 min (jarvis_app_sync.py) e grava no Obsidian.
+// (modo PC, 07/12/2026: grava na hora no vault, sem a cópia do Supabase)
 const MODULE_URL = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 const MARKED_URL = 'https://cdn.jsdelivr.net/npm/marked@12.0.2/+esm';
 const PURIFY_URL = 'https://cdn.jsdelivr.net/npm/dompurify@3.1.6/+esm';
@@ -38,8 +39,16 @@ const ERROS = {
 const erroTexto = r => ERROS[r?.error] || ('Erro: ' + (r?.error || 'desconhecido'));
 
 let sb, cfg, md = null, pastas = null, sujo = false, rotaAtual = '', editando = false;
+// 07/12/2026: aparelho pareado com o servidor do PC lê e grava direto no vault deste PC (/api/cerebro, mesmas
+// respostas da jarvis-cerebro-app), pelo túnel ou pela ponte da Vercel. Sem pareamento, segue pelo Supabase.
+const LU = window.LoginUnico;
+const porPc = !!(LU && LU.pareado());
 
 async function iniciar() {
+  if (porPc) {
+    if ((LU.usuario() || {}).id !== OWNER) { tela.innerHTML = `<div class="aviso err">${ERROS.forbidden}</div>`; el('novaBtn').hidden = true; el('busca').hidden = true; return; }
+    return ligar();
+  }
   const c = window.AgendaSupabaseConfig || {};
   let salvo = {};
   try { salvo = JSON.parse(localStorage.getItem('agenda_supabase_config_v1') || '{}') || {}; } catch (_) {}
@@ -50,6 +59,10 @@ async function iniciar() {
   const uid = data?.session?.user?.id;
   if (!uid) { (window.LoginUnico ? LoginUnico.semSupabase() : location.replace('./?locked=1')); return; }
   if (uid !== OWNER) { tela.innerHTML = `<div class="aviso err">${ERROS.forbidden}</div>`; el('novaBtn').hidden = true; el('busca').hidden = true; return; }
+  ligar();
+}
+
+function ligar() {
   el('busca').addEventListener('input', buscarDigitando);
   el('busca').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); irBusca(true); } });
   el('novaBtn').addEventListener('click', () => { location.hash = 'nova=' + encodeURIComponent(pastaAtual() || CAIXA); });
@@ -59,6 +72,10 @@ async function iniciar() {
 }
 
 async function api(body) {
+  if (porPc) {
+    try { return { ...(await LU.pedir('/api/cerebro', { method: 'POST', body, timeout: 25000 })), status: 200 }; }
+    catch (e) { return e.status ? { ok: false, ...(e.data || {}), error: (e.data && (e.data.error || e.data.erro)) || 'unavailable', status: e.status } : { ok: false, error: 'rede' }; }
+  }
   const { data } = await sb.auth.getSession();
   const tok = data?.session?.access_token;
   if (!tok) { (window.LoginUnico ? LoginUnico.semSupabase() : location.replace('./?locked=1')); return { ok: false, error: 'unauthorized' }; }
