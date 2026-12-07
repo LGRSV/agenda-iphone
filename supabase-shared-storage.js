@@ -919,7 +919,8 @@
     getConfig: cfg, openDialog, openPcDialog: openDialog, pushAll: () => pushDocs(), pullAll: () => checkVersions({ force: true }), pullFull: pullAll,
     pushDirty: syncNow, syncNow, getUser, getAccessToken,
     // servidor no PC
-    modoPc, conectarPc, enviarTudoAoPc, baixarTudoDoPc, desconectarPc, lerDocsParceiro, statusPc
+    modoPc, conectarPc, enviarTudoAoPc, baixarTudoDoPc, desconectarPc, lerDocsParceiro, statusPc,
+    pcFetch: (caminho, opcoes) => pcFetch(caminho, opcoes)   // outras telas falam com o servidor do PC (ex.: chat do Jarvis)
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

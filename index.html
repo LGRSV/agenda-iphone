@@ -1648,6 +1648,20 @@ ${SO_CLAUDE?'MODO ATUAL: so texto e sem internet. NAO use web_search: se pedirem
       const S=window.SupabaseAgenda;
       if(!S||!S.getAccessToken)throw new Error('CLAUDE_sem_modulo');
       if(!(S.getUser&&S.getUser()))throw new Error('CLAUDE_sem_login');
+      // 07/12/2026: pareado com o servidor do PC: o PC roda o Claude (claude -p) e devolve o mesmo JSON.
+      // O pedido vira um trabalho e a resposta vem em esperas curtas (a ponte da Vercel corta em ~25 s).
+      if(S.modoPc&&S.modoPc()&&S.pcFetch){
+        try{
+          const ini=Date.now();
+          let r=await S.pcFetch('/api/jarvis',{method:'POST',body,timeout:20000});
+          while(r&&r.pendente&&Date.now()-ini<ms)r=await S.pcFetch('/api/jarvis/'+encodeURIComponent(r.job)+'?espera=8',{timeout:20000});
+          if(r&&r.pendente)return{res:{ok:false,status:504},data:{ok:false,error:'timeout'}};
+          return{res:{ok:true,status:200},data:r};
+        }catch(e){
+          if(e&&e.status)return{res:{ok:false,status:e.status},data:Object.assign({ok:false},e.data||{},{error:(e.data&&(e.data.error||e.data.erro))||'pc'})};
+          throw new Error('CLAUDE_network');
+        }
+      }
       const cfg=(S.getConfig&&S.getConfig())||{};
       const base=String(cfg.url||'').replace(/\/$/,'');
       if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(base))throw new Error('CLAUDE_config');
@@ -1937,7 +1951,7 @@ ${SO_CLAUDE?'MODO ATUAL: so texto e sem internet. NAO use web_search: se pedirem
   <script src="./calendario-cheio.js?v=3" defer></script>
   <script src="./header-cleanup.js?v=6" defer></script>
   <script src="./supabase-project-config.js?v=1" defer></script>
-  <script src="./supabase-shared-storage.js?v=16" defer></script>
+  <script src="./supabase-shared-storage.js?v=17" defer></script>
   <script src="./supabase-login-ui.js?v=5" defer></script>
   <script src="./supabase-simple-access.js?v=6" defer></script>
   <script src="./auth-gate.js?v=2" defer></script>
