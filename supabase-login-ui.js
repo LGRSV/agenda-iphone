@@ -202,7 +202,12 @@
     replacement.dataset.loginUiV3 = '1';
     replacement.title = 'Acessar e sincronizar';
     replacement.setAttribute('aria-label', 'Acessar e sincronizar a Agenda');
-    replacement.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); open(); });
+    // Aparelho pareado com o servidor do PC: o raio abre o status do PC, não o login do Supabase.
+    replacement.addEventListener('click', event => {
+      event.preventDefault(); event.stopPropagation();
+      const sa = window.SupabaseAgenda;
+      if (sa && sa.modoPc && sa.modoPc()) sa.openPcDialog(); else open();
+    });
     current.replaceWith(replacement);
   };
 

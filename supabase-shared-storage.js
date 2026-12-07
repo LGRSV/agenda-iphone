@@ -1,4 +1,9 @@
-/* Sincronização compartilhada da Agenda Lagares — usuário + e-mail, sem senha. */
+/* Sincronização compartilhada da Agenda Lagares — usuário + e-mail, sem senha.
+   Dois "backends" para os mesmos documentos (06/12/2026):
+   - "supabase": tabela agenda_documents do Supabase (como sempre foi);
+   - "pc": servidor no PC de casa (~/agenda-servidor), achado pelo servidor-pc.json
+     publicado no próprio site. Ligado quando o aparelho foi pareado com um código
+     ("Conectar ao PC"); aí nenhum desses documentos passa pelo Supabase. */
 (() => {
   'use strict';
 
@@ -8,6 +13,10 @@
   const BUTTON_ID = 'supabaseStorageBtn';
   const DIALOG_ID = 'supabaseStorageDialog';
   const DOT_ID = 'supabaseStorageDot';
+  // Servidor no PC: {token, url, urlManual, dono:{nome,user_id}, usuario:{...}, aparelho:{id,nome}, donos:[], pronto}
+  // O token só existe aqui (no servidor fica o hash). pronto = já fez a carga inicial neste aparelho.
+  const PC_KEY = 'agenda_pc_servidor_v1';
+  const PC_URL_FILE = './servidor-pc.json';
   const DOCUMENTS = {
     tasks: ['agenda_lagares_v3', []],
     notes: ['agenda_notas_v1', {}],
@@ -59,23 +68,40 @@
   // apenas o que mudou. As versões conhecidas ficam numa chave própria, presa ao
   // dono da agenda: trocou de conta, tudo é baixado de novo.
   const VERSIONS_KEY = 'agenda_shared_versions_v1';
+  // As versões do PC e as do Supabase são contagens diferentes: o dono gravado
+  // junto leva o prefixo "pc:" no modo PC, então trocar de backend baixa de novo.
+  const versionOwner = () => (modoPc() ? 'pc:' : '') + ownerId();
   const knownVersions = () => {
     const v = json(localStorage.getItem(VERSIONS_KEY) || '{}', {});
-    return v && v.owner === ownerId() && v.v && typeof v.v === 'object' ? v.v : {};
+    return v && v.owner === versionOwner() && v.v && typeof v.v === 'object' ? v.v : {};
   };
-  const saveVersions = patch => originalSetItem.call(localStorage, VERSIONS_KEY, JSON.stringify({ owner: ownerId(), v: { ...knownVersions(), ...patch } }));
+  const saveVersions = patch => originalSetItem.call(localStorage, VERSIONS_KEY, JSON.stringify({ owner: versionOwner(), v: { ...knownVersions(), ...patch } }));
   // Falhas seguidas (ex.: 402 de cota, sem rede) aumentam a espera entre as
   // tentativas automáticas: 1, 2, 4, 8, 16 e no máximo 30 min. Sucesso zera.
+  // No PC não há cota: 15 s, 30 s... até 5 min (o PC pode estar só reiniciando).
   const BACKOFF_MIN = 60000, BACKOFF_MAX = 30 * 60000;
+  const PC_BACKOFF_MIN = 15000, PC_BACKOFF_MAX = 5 * 60000;
   let falhas = 0, esperaAte = 0;
   const emEspera = () => Date.now() < esperaAte;
-  const registrarFalha = () => { falhas++; esperaAte = Date.now() + Math.min(BACKOFF_MAX, BACKOFF_MIN * 2 ** (falhas - 1)); };
-  const registrarSucesso = () => { falhas = 0; esperaAte = 0; };
+  const registrarFalha = () => {
+    falhas++;
+    const [min, max] = modoPc() ? [PC_BACKOFF_MIN, PC_BACKOFF_MAX] : [BACKOFF_MIN, BACKOFF_MAX];
+    esperaAte = Date.now() + Math.min(max, min * 2 ** (falhas - 1));
+  };
+  const registrarSucesso = () => { falhas = 0; esperaAte = 0; avisouPcFora = false; };
 
   const json = (value, fallback) => { try { const v = JSON.parse(value); return v == null ? fallback : v; } catch (_) { return fallback; } };
   const cfg = () => json(localStorage.getItem(CONFIG_KEY) || '{}', {});
   const saveCfg = patch => originalSetItem.call(localStorage, CONFIG_KEY, JSON.stringify({ ...cfg(), ...patch }));
-  const ownerId = () => String(cfg().workspaceOwnerId || session?.user?.id || '');
+  const pcCfg = () => json(localStorage.getItem(PC_KEY) || '{}', {});
+  const savePc = patch => originalSetItem.call(localStorage, PC_KEY, JSON.stringify({ ...pcCfg(), ...patch }));
+  const modoPc = () => !!pcCfg().token;
+  const ownerId = () => modoPc() ? String(pcCfg().dono?.user_id || '') : String(cfg().workspaceOwnerId || session?.user?.id || '');
+  // Aparelho ligado a uma agenda (com sessão do Supabase ou pareado com o PC).
+  const linked = () => modoPc() ? !!ownerId() : !!(session?.user && cfg().workspaceOwnerId);
+  // Sincronização automática: no PC só depois da carga inicial deste aparelho
+  // (senão um PC vazio, ou com só uma tarefa do Jarvis, apagaria a agenda local).
+  const autoSync = () => linked() && (!modoPc() || !!pcCfg().pronto);
   const deviceId = () => {
     const existing = String(cfg().deviceId || '').trim();
     if (existing) return existing;
@@ -115,6 +141,108 @@
     return sb;
   }
 
+  // ---------------------------------------------------------------- backends
+  // Mesma interface nos dois: versions(), docs(keys|null), doc(key) -> {payload, version},
+  // upsert(key, payload, baseVersion) -> {version}. Só o PC usa baseVersion (o servidor
+  // recusa com 409 se outro aparelho gravou depois da leitura; aí o envio mescla de novo).
+  const supabaseBackend = {
+    nome: 'Supabase',
+    async versions() {
+      const sb = await requireAccess();
+      const { data, error } = await sb.from('agenda_documents').select('document_key,version').eq('user_id', ownerId());
+      if (error) throw error;
+      return data || [];
+    },
+    async docs(keys) {
+      const sb = await requireAccess();
+      let query = sb.from('agenda_documents').select('document_key,payload,version').eq('user_id', ownerId());
+      if (keys) query = query.in('document_key', keys);
+      const { data, error } = await query;
+      if (error) throw error;
+      return data || [];
+    },
+    async doc(key) {
+      const sb = await requireAccess();
+      const { data, error } = await sb.from('agenda_documents')
+        .select('payload').eq('user_id', ownerId()).eq('document_key', key).maybeSingle();
+      if (error) throw error;
+      return { payload: data ? data.payload : undefined, version: null };
+    },
+    async upsert(key, payload) {
+      const sb = await requireAccess();
+      const { data: up, error } = await sb.from('agenda_documents').upsert({
+        user_id: ownerId(), document_key: key, payload, device_id: deviceId()
+      }, { onConflict: 'user_id,document_key' }).select('version');
+      if (error) throw error;
+      return { version: Array.isArray(up) && up[0] ? up[0].version : null };
+    }
+  };
+
+  // PC: fetch com o token do pareamento. A URL do túnel muda quando o PC reinicia;
+  // ela vem do servidor-pc.json do próprio site (ou do endereço digitado à mão).
+  let pcOnline = null, pcUrlBuscadaEm = 0;
+  async function descobrirUrlPc(forcar = false) {
+    const p = pcCfg();
+    if (p.urlManual) return String(p.urlManual).replace(/\/$/, '');
+    if (p.url && !forcar) return p.url;
+    if (forcar && Date.now() - pcUrlBuscadaEm < 30000) return p.url || '';
+    pcUrlBuscadaEm = Date.now();
+    try {
+      const r = await fetch(`${PC_URL_FILE}?t=${Date.now()}`, { cache: 'no-store' });
+      const j = r.ok ? await r.json() : {};
+      if (j && /^https:\/\//.test(String(j.url || ''))) { savePc({ url: String(j.url).replace(/\/$/, '') }); return pcCfg().url; }
+    } catch (_) { /* sem rede: fica com a última conhecida */ }
+    return p.url || '';
+  }
+  const pcMensagem = (status, data) => ({
+    401: 'Este aparelho foi desconectado do PC. Pareie de novo com um código.',
+    403: 'Sem permissão para esta agenda no PC.',
+    409: 'Outro aparelho gravou ao mesmo tempo.',
+    422: 'O PC recusou um envio vazio (proteção contra apagar a agenda).'
+  }[status] || `PC respondeu ${status}${data && data.erro ? ` (${data.erro})` : ''}.`);
+  async function pcFetch(path, { method = 'GET', body, timeout = 20000, tentarOutraUrl = true } = {}) {
+    const base = await descobrirUrlPc();
+    if (!base) { pcOnline = false; throw new Error('Endereço do PC ainda desconhecido (o PC está ligado?).'); }
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const t = ctrl ? setTimeout(() => ctrl.abort(), timeout) : 0;
+    let r;
+    try {
+      r = await fetch(base + path, {
+        method, cache: 'no-store', signal: ctrl ? ctrl.signal : undefined,
+        headers: { Authorization: `Bearer ${pcCfg().token}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+        body: body !== undefined ? JSON.stringify(body) : undefined
+      });
+    } catch (error) {
+      // Rede caiu ou o túnel mudou de endereço: busca o servidor-pc.json de novo e tenta uma vez.
+      if (tentarOutraUrl && !pcCfg().urlManual) {
+        const nova = await descobrirUrlPc(true);
+        if (nova && nova !== base) return pcFetch(path, { method, body, timeout, tentarOutraUrl: false });
+      }
+      pcOnline = false;
+      throw new Error('PC fora do ar, salvando no aparelho.');
+    } finally { if (t) clearTimeout(t); }
+    const data = await r.json().catch(() => ({}));
+    pcOnline = true;
+    if (!r.ok) { const e = new Error(pcMensagem(r.status, data)); e.status = r.status; e.data = data; throw e; }
+    return data;
+  }
+  const pcBackend = {
+    nome: 'PC',
+    async versions() { return (await pcFetch('/api/versoes')).documentos || []; },
+    async docs(keys) { return (await pcFetch(`/api/docs${keys ? `?chaves=${keys.map(encodeURIComponent).join(',')}` : ''}`)).documentos || []; },
+    async doc(key) {
+      try { const d = await pcFetch(`/api/docs/${encodeURIComponent(key)}`); return { payload: d.payload, version: d.version }; }
+      catch (error) { if (error.status === 404) return { payload: undefined, version: 0 }; throw error; }
+    },
+    async upsert(key, payload, baseVersion) {
+      const body = { payload, device_id: deviceId() };
+      if (baseVersion != null) body.base_version = baseVersion;
+      const r = await pcFetch(`/api/docs/${encodeURIComponent(key)}`, { method: 'PUT', body });
+      return { version: r.version };
+    }
+  };
+  const backend = () => modoPc() ? pcBackend : supabaseBackend;
+
   // Nunca deixa um dispositivo que já sincronizou antes sobrescrever a agenda
   // compartilhada com um estado vazio. Isso acontece, por exemplo, quando o
   // iOS limpa o localStorage de um app pouco usado, ou quando a troca de
@@ -138,12 +266,9 @@
   // Só tasks e notes: rules não entra (senão uma regra recorrente apagada de
   // propósito ressuscitaria a cada envio).
   const MERGE_KEYS = new Set(['tasks', 'notes']);
-  async function serverPayload(sb, key) {
-    const { data, error } = await sb.from('agenda_documents')
-      .select('payload').eq('user_id', ownerId()).eq('document_key', key).maybeSingle();
-    if (error) throw error;
-    return data ? data.payload : undefined;
-  }
+  // {payload, version} do servidor (version só é conhecida no PC; no Supabase vem null).
+  const serverDoc = key => backend().doc(key);
+  async function serverPayload(key) { return (await serverDoc(key)).payload; }
   function trashIdSet() {
     const t = read('trash');
     return new Set((Array.isArray(t) ? t : []).map(x => String(x && x.id)));
@@ -252,88 +377,105 @@
     });
     return out;
   }
-  async function reconcileForPush(sb, key, localPayload) {
+  // Devolve { payload: mesclado, version: versão do servidor que serviu de base (ou null) }.
+  async function reconcileForPush(key, localPayload) {
     try {
-      const server = await serverPayload(sb, key);
-      if (server == null) return localPayload;
+      const { payload: server, version } = await serverDoc(key);
+      if (server == null) return { payload: localPayload, version };
       if (key === 'tasks' && Array.isArray(localPayload)) {
         let serverTrash = [];
-        try { serverTrash = await serverPayload(sb, 'trash'); } catch (_) { /* sem a lixeira do servidor, usa só a local */ }
-        return mergeTasks(localPayload, server, tombstones(serverTrash));
+        try { serverTrash = await serverPayload('trash'); } catch (_) { /* sem a lixeira do servidor, usa só a local */ }
+        return { payload: mergeTasks(localPayload, server, tombstones(serverTrash)), version };
       }
-      if (key === 'notes' && server && typeof server === 'object' && !Array.isArray(server) && localPayload && typeof localPayload === 'object' && !Array.isArray(localPayload)) return mergeNotes(localPayload, server);
+      if (key === 'notes' && server && typeof server === 'object' && !Array.isArray(server) && localPayload && typeof localPayload === 'object' && !Array.isArray(localPayload)) return { payload: mergeNotes(localPayload, server), version };
+      return { payload: localPayload, version };
     } catch (_) { /* em caso de falha, envia o local mesmo (comportamento antigo) */ }
-    return localPayload;
+    return { payload: localPayload, version: null };
+  }
+
+  // Envia um documento. Devolve 'ok', 'skip' (não enviar agora) ou 'recovered'
+  // (vazio suspeito: baixa do servidor em vez de apagar).
+  async function pushOne(key) {
+    let payload = read(key);
+    if (isSuspiciouslyEmpty(key, payload)) return 'recovered';
+    // Lugares/visitas carimbados por outra conta (troca de conta no mesmo
+    // aparelho com pendência antiga): nunca sobem para a conta atual.
+    if (NESTED_IN_SETTINGS[key] && payload && typeof payload === 'object' && payload.owner != null && String(payload.owner) !== ownerId()) {
+      const d = dirty(); delete d[key]; saveDirty(d); return 'skip';
+    }
+    let baseVersion = null;
+    if (MERGE_KEYS.has(key)) {
+      const { payload: merged, version } = await reconcileForPush(key, payload);
+      if (JSON.stringify(merged) !== JSON.stringify(payload)) { write(key, merged); notifySync(key); }
+      payload = merged; baseVersion = version;
+    }
+    let dbKey = key;
+    let dbPayload = payload;
+    if (key === 'settings' || NESTED_IN_SETTINGS[key]) {
+      const { payload: current, version } = await serverDoc('settings');
+      baseVersion = version;
+      const base = current && typeof current === 'object' && !Array.isArray(current) ? current : {};
+      dbKey = 'settings';
+      // rotas: mescla por dia e por aparelho com o que já está no servidor, para
+      // um aparelho com cópia velha não apagar o dia gravado por outro. Sem o
+      // rotas.js nesta página, não envia (fica pendente até a agenda abrir).
+      if (key === 'rotas') {
+        const mesclar = window.AgendaRotas && window.AgendaRotas.mesclar;
+        if (typeof mesclar !== 'function') return 'skip';
+        const merged = mesclar(payload, base.rotas);
+        if (JSON.stringify(merged) !== JSON.stringify(payload)) { write(key, merged); notifySync(key); }
+        payload = merged;
+      }
+      dbPayload = NESTED_IN_SETTINGS[key]
+        ? { ...base, [NESTED_IN_SETTINGS[key]]: payload }
+        : { ...base, ...(payload && typeof payload === 'object' ? payload : {}) };
+    }
+    const { version: novaVersao } = await backend().upsert(dbKey, dbPayload, baseVersion);
+    // Depois do envio o servidor tem exatamente a cópia local, então a nova
+    // versão já é "conhecida" e o próximo ciclo não baixa de volta. Exceção:
+    // settings, que pode trazer campos gravados por outro aparelho (base
+    // acima) — esse fica para o ciclo baixar.
+    if (dbKey !== 'settings' && novaVersao != null) saveVersions({ [dbKey]: novaVersao });
+    return 'ok';
   }
 
   async function pushDocs(keys = Object.keys(DOCUMENTS), silent = false) {
-    const sb = await requireAccess();
+    if (!modoPc()) await requireAccess();
     syncing = true; render('Enviando…');
     const pushed = [];
-    let recovered = false;
+    let recovered = false; const recoveredKeys = [];
     try {
       for (const key of keys) {
-        let payload = read(key);
-        if (isSuspiciouslyEmpty(key, payload)) { recovered = true; continue; }
-        // Lugares/visitas carimbados por outra conta (troca de conta no mesmo
-        // aparelho com pendência antiga): nunca sobem para a conta atual.
-        if (NESTED_IN_SETTINGS[key] && payload && typeof payload === 'object' && payload.owner != null && String(payload.owner) !== ownerId()) {
-          const d = dirty(); delete d[key]; saveDirty(d); continue;
-        }
-        if (MERGE_KEYS.has(key)) {
-          const merged = await reconcileForPush(sb, key, payload);
-          if (JSON.stringify(merged) !== JSON.stringify(payload)) { write(key, merged); notifySync(key); }
-          payload = merged;
-        }
-        let dbKey = key;
-        let dbPayload = payload;
-        if (key === 'settings' || NESTED_IN_SETTINGS[key]) {
-          const current = await serverPayload(sb, 'settings');
-          const base = current && typeof current === 'object' && !Array.isArray(current) ? current : {};
-          dbKey = 'settings';
-          // rotas: mescla por dia e por aparelho com o que já está no servidor, para
-          // um aparelho com cópia velha não apagar o dia gravado por outro. Sem o
-          // rotas.js nesta página, não envia (fica pendente até a agenda abrir).
-          if (key === 'rotas') {
-            const mesclar = window.AgendaRotas && window.AgendaRotas.mesclar;
-            if (typeof mesclar !== 'function') continue;
-            const merged = mesclar(payload, base.rotas);
-            if (JSON.stringify(merged) !== JSON.stringify(payload)) { write(key, merged); notifySync(key); }
-            payload = merged;
+        // 409 do PC = outro aparelho (ou o Jarvis) gravou entre a leitura e o envio:
+        // lê de novo, mescla de novo e reenvia (até 3 vezes).
+        for (let tentativa = 0; ; tentativa++) {
+          let r;
+          try { r = await pushOne(key); }
+          catch (error) {
+            if (error && error.status === 409 && tentativa < 3) continue;
+            if (error && error.status === 422) { r = 'recovered'; }
+            else throw error;
           }
-          dbPayload = NESTED_IN_SETTINGS[key]
-            ? { ...base, [NESTED_IN_SETTINGS[key]]: payload }
-            : { ...base, ...(payload && typeof payload === 'object' ? payload : {}) };
+          if (r === 'recovered') { recovered = true; recoveredKeys.push(NESTED_IN_SETTINGS[key] ? 'settings' : key); }
+          else if (r === 'ok') pushed.push(key);
+          break;
         }
-        const { data: up, error } = await sb.from('agenda_documents').upsert({
-          user_id: ownerId(), document_key: dbKey, payload: dbPayload, device_id: deviceId()
-        }, { onConflict: 'user_id,document_key' }).select('version');
-        if (error) throw error;
-        // Depois do envio o servidor tem exatamente a cópia local, então a nova
-        // versão já é "conhecida" e o próximo ciclo não baixa de volta. Exceção:
-        // settings, que pode trazer campos gravados por outro aparelho (base
-        // acima) — esse fica para o ciclo baixar.
-        const novaVersao = Array.isArray(up) && up[0] ? up[0].version : null;
-        if (dbKey !== 'settings' && novaVersao != null) saveVersions({ [dbKey]: novaVersao });
-        pushed.push(key);
       }
       const d = dirty(); pushed.forEach(k => delete d[k]); saveDirty(d);
       if (pushed.length) saveCfg({ lastSyncAt: new Date().toISOString() });
-      if (!silent && pushed.length) toast('Agenda enviada ao Supabase.');
-      if (recovered) { toast('Dados locais vazios detectados — restaurando da nuvem em vez de apagar.'); pullAll().catch(() => {}); }
+      if (!silent && pushed.length) toast(modoPc() ? 'Agenda enviada ao PC.' : 'Agenda enviada ao Supabase.');
+      if (recovered) { toast('Dados locais vazios detectados — restaurando da nuvem em vez de apagar.'); (modoPc() ? pullDocs([...new Set(recoveredKeys)]) : pullAll()).catch(() => {}); }
       lastError = '';
+      if (modoPc()) registrarSucesso();
     } finally { syncing = false; render(); }
   }
 
   // Baixa a agenda inteira (keys = null) ou só os documentos indicados.
   async function pullDocs(keys = null) {
-    const sb = await requireAccess();
+    if (!modoPc()) await requireAccess();
     syncing = true; render('Baixando…');
     try {
-      let query = sb.from('agenda_documents').select('document_key,payload,version').eq('user_id', ownerId());
-      if (keys) query = query.in('document_key', keys);
-      const { data, error } = await query;
-      if (error) throw error;
+      const data = await backend().docs(keys);
       let changed = false;
       for (const row of data || []) {
         if (!DOCUMENTS[row.document_key]) continue;
@@ -352,7 +494,7 @@
       const vers = {};
       for (const row of data || []) if (row.version != null) vers[row.document_key] = row.version;
       if (keys) saveVersions(vers);
-      else originalSetItem.call(localStorage, VERSIONS_KEY, JSON.stringify({ owner: ownerId(), v: vers }));
+      else originalSetItem.call(localStorage, VERSIONS_KEY, JSON.stringify({ owner: versionOwner(), v: vers }));
       if (keys) { const d = dirty(); keys.forEach(k => delete d[k]); saveDirty(d); }
       else saveDirty({});
       saveCfg({ lastSyncAt: new Date().toISOString() }); lastError = '';
@@ -369,14 +511,19 @@
   // crescente, mas nunca a aba escondida.
   let checando = false;
   async function checkVersions({ force = false } = {}) {
-    if (checando || syncing || !session?.user || !ownerId() || document.hidden) return;
+    if (checando || syncing || !autoSync() || document.hidden) return;
     if (!force && emEspera()) return;
-    if (Object.keys(dirty()).some(k => DOCUMENTS[k])) return;
+    const pendente = Object.keys(dirty()).some(k => DOCUMENTS[k]);
+    // Supabase: com envio pendente não checa (a fila de envio cuida). PC: o que
+    // ficou salvo só no aparelho enquanto o PC estava fora sobe primeiro (mesclando).
+    if (pendente && !modoPc()) return;
     checando = true;
     try {
-      const sb = await requireAccess();
-      const { data, error } = await sb.from('agenda_documents').select('document_key,version').eq('user_id', ownerId());
-      if (error) throw error;
+      if (pendente) {
+        await syncNow();
+        if (Object.keys(dirty()).some(k => DOCUMENTS[k])) throw new Error(lastError || 'PC fora do ar, salvando no aparelho.');
+      }
+      const data = await backend().versions();
       const known = knownVersions();
       const changed = (data || [])
         .filter(r => DOCUMENTS[r.document_key])
@@ -389,8 +536,9 @@
       registrarFalha();
       lastError = String(error?.message || error || 'Erro de sincronização');
       syncing = false; render();
-      if (falhas === 1) toast(`Supabase: ${lastError}`);
+      if (falhas === 1) toast(`${backend().nome}: ${lastError}`);
     } finally { checando = false; }
+    if (modoPc()) { laçoAvisos(); return; }
     if (!realtimeOk && !emEspera() && Date.now() - ultimaInscricao > 10 * 60000) subscribe().catch(() => {});
   }
 
@@ -410,6 +558,8 @@
   function markDirty(doc) {
     const d = dirty(); d[doc] = Date.now(); saveDirty(d);
     clearTimeout(timer);
+    if (modoPc() && !pcCfg().pronto) { render(); return; } // só depois da carga inicial
+    if (modoPc() && emEspera()) { render(); return; }       // PC fora do ar: fica salvo aqui; o ciclo reenvia
     // Envia TODAS as chaves sujas, não só a última: duas gravações seguidas
     // (ex.: lugares e depois visitas) cancelavam o timer anterior e a primeira
     // ficava presa em agenda_shared_dirty_v1 até alguém abrir o Jarvis.
@@ -455,6 +605,36 @@
     }).subscribe(status => { realtimeOk = status === 'SUBSCRIBED'; });
   }
 
+  // PC: aviso de mudança por long-poll (/api/aguardar segura a resposta até 25 s e
+  // devolve só {document_key, version}). Roda só com a aba visível; ao esconder,
+  // termina depois da espera atual. "boot" muda quando o servidor reinicia.
+  let lpAtivo = false, lpSeq = -1, lpBoot = '', lpErros = 0;
+  const dormir = ms => new Promise(r => setTimeout(r, ms));
+  async function laçoAvisos() {
+    if (lpAtivo || !modoPc() || !pcCfg().pronto || document.hidden) return;
+    lpAtivo = true;
+    try {
+      while (modoPc() && pcCfg().pronto && !document.hidden) {
+        try {
+          const r = await pcFetch(`/api/aguardar?desde=${lpSeq}&boot=${encodeURIComponent(lpBoot)}`, { timeout: 45000 });
+          const primeiro = lpSeq < 0;
+          lpSeq = Number(r.seq); lpBoot = String(r.boot || ''); lpErros = 0; realtimeOk = true;
+          const known = knownVersions();
+          const novidade = (r.mudancas || []).some(m => DOCUMENTS[m.document_key] && known[m.document_key] !== m.version);
+          if (novidade || (r.reiniciou && !primeiro)) {
+            clearTimeout(avisoTimer);
+            avisoTimer = setTimeout(() => { checkVersions({ force: true }).catch(() => {}); }, 800);
+          }
+        } catch (error) {
+          realtimeOk = false;
+          if (error && (error.status === 401 || error.status === 403)) { lastError = error.message; render(); break; }
+          lpErros++;
+          await dormir(Math.min(60000, 5000 * 2 ** Math.min(lpErros, 4)));
+        }
+      }
+    } finally { lpAtivo = false; }
+  }
+
   function toast(message) {
     let el = document.querySelector('.toast');
     if (!el) { el = document.createElement('div'); el.className = 'toast'; document.body.appendChild(el); }
@@ -462,7 +642,13 @@
     clearTimeout(el.__t); el.__t = setTimeout(() => el.classList.remove('show'), 2800);
   }
 
-  function handle(error) { lastError = String(error?.message || error || 'Erro de sincronização'); syncing = false; render(); toast(`Supabase: ${lastError}`); }
+  // PC fora do ar avisa uma vez só (até voltar); o resto continua salvo no aparelho.
+  let avisouPcFora = false;
+  function handle(error) {
+    lastError = String(error?.message || error || 'Erro de sincronização'); syncing = false; render();
+    if (modoPc() && !error?.status) { if (avisouPcFora) return; avisouPcFora = true; }
+    toast(`${backend().nome}: ${lastError}`);
+  }
 
   function ensureUI() {
     const actions = document.querySelector('.head-actions');
@@ -473,26 +659,168 @@
     button.addEventListener('click', openDialog); actions.insertBefore(button, actions.firstChild); render();
   }
 
+  // ---------------------------------------------------------------- PC: parear, carga inicial, desconectar
+  async function conectarPc(codigo, urlManual) {
+    const manual = String(urlManual || '').trim().replace(/\/$/, '');
+    if (manual && !/^https?:\/\//.test(manual)) throw new Error('Endereço do PC deve começar com https://');
+    originalSetItem.call(localStorage, PC_KEY, JSON.stringify({ urlManual: manual || undefined, url: pcCfg().url }));
+    const base = await descobrirUrlPc(true);
+    if (!base) throw new Error('Não achei o endereço do PC. Confira se o servidor está ligado ou digite o endereço.');
+    let r;
+    try {
+      r = await fetch(`${base}/api/parear`, { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ codigo }) });
+    } catch (_) { throw new Error('O PC não respondeu. Ele está ligado?'); }
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || !data.token) throw new Error(r.status === 429 ? 'Muitas tentativas. Espere 10 minutos.' : 'Código inválido ou vencido. Gere outro no PC.');
+    savePc({ token: data.token, dono: data.dono, usuario: data.usuario, aparelho: data.aparelho, donos: data.donos || [], pronto: false, conectadoEm: new Date().toISOString() });
+    // Aparelho novo (nunca entrou no Supabase): a agenda passa a ser a do dono pareado.
+    // Se já tinha agenda, não troca workspaceOwnerId (trocar apaga os dados locais em prepareBlankWorkspace).
+    if (!cfg().workspaceOwnerId) saveCfg({ workspaceOwnerId: data.dono.user_id });
+    return data;
+  }
+
+  const NOMES_DOC = { tasks: 'tarefas', notes: 'notas', rules: 'regras', training_logs: 'treinos', training_meta: 'treino (ajustes)', settings: 'ajustes e financeiro', trash: 'lixeira', history: 'histórico' };
+  const dbKeyOf = k => (k === 'settings' || NESTED_IN_SETTINGS[k]) ? 'settings' : k;
+  // Carga inicial: manda o que está neste aparelho. Tarefas e notas são MESCLADAS
+  // com o que o PC já tiver (nada se perde). Qualquer outro documento que no PC
+  // esteja numa versão maior do que a conhecida aqui só é substituído com confirmação.
+  async function enviarTudoAoPc({ confirmar = msg => window.confirm(msg) } = {}) {
+    if (!modoPc()) throw new Error('Conecte este aparelho ao PC primeiro.');
+    const servidor = await pcBackend.versions();
+    const known = knownVersions();
+    const locais = Object.keys(DOCUMENTS).filter(k => !isEmptyPayload(read(k)));
+    const conflitos = servidor.filter(r => !MERGE_KEYS.has(r.document_key) && Number(r.version) > Number(known[r.document_key] || 0)
+      && locais.some(k => dbKeyOf(k) === r.document_key));
+    let enviar = locais;
+    if (conflitos.length) {
+      const lista = conflitos.map(c => `${NOMES_DOC[c.document_key] || c.document_key} (versão ${c.version})`).join(', ');
+      const ok = confirmar(`O PC já tem uma versão mais nova de: ${lista}.\n\nOK = substituir pelo que está neste aparelho.\nCancelar = manter o que está no PC para esses (o resto é enviado).\n\nTarefas e notas são sempre mescladas.`);
+      if (!ok) { const pular = new Set(conflitos.map(c => c.document_key)); enviar = locais.filter(k => !pular.has(dbKeyOf(k))); }
+    }
+    const d = dirty(); enviar.forEach(k => { d[k] = Date.now(); }); saveDirty(d);
+    savePc({ pronto: true });
+    await pushDocs(enviar, true);
+    await checkVersions({ force: true });
+    laçoAvisos();
+    return { enviados: enviar, conflitos: conflitos.map(c => c.document_key) };
+  }
+  async function baixarTudoDoPc({ confirmar = msg => window.confirm(msg) } = {}) {
+    if (!modoPc()) throw new Error('Conecte este aparelho ao PC primeiro.');
+    const servidor = await pcBackend.versions();
+    if (!servidor.length) throw new Error('O PC ainda está vazio. Use "Enviar tudo deste aparelho ao PC".');
+    if (!confirmar('Substituir os dados deste aparelho pelos que estão no PC?')) return false;
+    savePc({ pronto: true });
+    await pullAll();
+    laçoAvisos();
+    return true;
+  }
+  function desconectarPc() {
+    localStorage.removeItem(PC_KEY);
+    originalSetItem.call(localStorage, VERSIONS_KEY, '{}');
+  }
+
+  // Agenda de outra pessoa que deu acesso a este aparelho no PC (parceiro.js, mesada-sync.js).
+  // Devolve linhas no formato do Supabase: [{user_id, document_key, payload}].
+  async function lerDocsParceiro(keys) {
+    const outros = (pcCfg().donos || []).filter(d => d && d.user_id && d.user_id !== ownerId());
+    const linhas = [];
+    for (const d of outros) {
+      try {
+        const r = await pcFetch(`/api/docs?dono=${encodeURIComponent(d.user_id)}&chaves=${keys.join(',')}`);
+        (r.documentos || []).forEach(x => linhas.push({ user_id: d.user_id, document_key: x.document_key, payload: x.payload, updated_at: x.updated_at }));
+      } catch (_) { /* sem acesso ou PC fora: segue */ }
+    }
+    return linhas;
+  }
+
+  function statusPc() {
+    const p = pcCfg(), pend = Object.keys(dirty()).filter(k => DOCUMENTS[k]).length;
+    if (!p.pronto) return 'Conectado ao PC. Falta a carga inicial: envie os dados deste aparelho (ou baixe os do PC).';
+    if (syncing) return 'Sincronizando com o PC…';
+    if (pcOnline === false || (lastError && !pcOnline)) return `PC fora do ar, salvando no aparelho${pend ? ` (${pend} documento${pend > 1 ? 's' : ''} esperando)` : ''}.`;
+    if (lastError) return `Atenção: ${lastError}`;
+    if (pend) return `Enviando ${pend} alteração${pend > 1 ? 'ões' : ''} ao PC…`;
+    return 'Sincronizado com o PC.';
+  }
+
   function openDialog() {
     let dialog = document.getElementById(DIALOG_ID);
     if (!dialog) {
       dialog = document.createElement('dialog'); dialog.id = DIALOG_ID;
-      dialog.innerHTML = `<section class="modal"><h3>Sincronização</h3><p id="sharedSyncStatus"></p><div class="supabase-grid"><button class="primary wide" id="sharedSyncNow" type="button">Sincronizar agora</button><button class="secondary wide" id="sharedAccess" type="button">Vincular usuário e e-mail</button></div><div class="actions"><button class="secondary" id="sharedClose" type="button">Fechar</button></div></section>`;
+      dialog.innerHTML = `<section class="modal"><style>#${DIALOG_ID} .pc-form{display:grid;gap:8px;margin:10px 0}#${DIALOG_ID} .pc-form input{min-height:40px;padding:8px 10px;font-size:16px;letter-spacing:.08em;text-transform:uppercase}#${DIALOG_ID} .pc-form input#pcUrlManual{letter-spacing:0;text-transform:none;font-size:13px}#${DIALOG_ID} .pc-info{font-size:12px;color:var(--muted)}#${DIALOG_ID} .supabase-grid{display:grid;gap:8px}#${DIALOG_ID} details summary{font-size:12px;color:var(--muted)}</style>
+        <h3>Sincronização</h3><p id="sharedSyncStatus"></p><p class="pc-info" id="pcInfo"></p>
+        <div id="pcConectar"><p class="pc-info">Conectar ao PC de casa: no PC rode <b>python agenda_servidor.py parear "nome do aparelho" --dono joao</b> e digite o código.</p>
+          <form class="pc-form" id="pcForm"><input id="pcCodigo" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="Código (ex.: K7M4-Q9TZ)" required>
+          <details><summary>Endereço do PC (opcional)</summary><input id="pcUrlManual" inputmode="url" spellcheck="false" placeholder="https://…trycloudflare.com"></details>
+          <button class="primary wide" type="submit">Conectar ao PC</button></form></div>
+        <div class="supabase-grid" id="pcAcoes">
+          <button class="primary wide" id="sharedSyncNow" type="button">Sincronizar agora</button>
+          <button class="secondary wide" id="pcEnviarTudo" type="button">Enviar tudo deste aparelho ao PC</button>
+          <button class="secondary wide" id="pcBaixarTudo" type="button">Baixar tudo do PC para este aparelho</button>
+          <button class="secondary wide" id="pcDesconectar" type="button">Desconectar do PC (volta ao Supabase)</button>
+          <button class="secondary wide" id="sharedAccess" type="button">Vincular usuário e e-mail</button>
+        </div><div class="actions"><button class="secondary" id="sharedClose" type="button">Fechar</button></div></section>`;
       document.body.appendChild(dialog);
-      dialog.querySelector('#sharedClose').onclick = () => dialog.close();
-      dialog.querySelector('#sharedSyncNow').onclick = () => syncNow().catch(handle);
-      dialog.querySelector('#sharedAccess').onclick = () => { dialog.close(); document.getElementById('agendaLoginOverlay')?.classList.add('open'); };
+      const q = s => dialog.querySelector(s);
+      const ocupado = async (fn, msg) => {
+        q('#sharedSyncStatus').textContent = msg;
+        try { await fn(); } catch (error) { handle(error); } finally { atualizar(); }
+      };
+      q('#sharedClose').onclick = () => dialog.close();
+      q('#sharedSyncNow').onclick = () => ocupado(async () => {
+        if (modoPc() && !pcCfg().pronto) throw new Error('Faça antes a carga inicial (enviar ou baixar).');
+        await syncNow(); await checkVersions({ force: true });
+      }, 'Sincronizando…');
+      q('#sharedAccess').onclick = () => { dialog.close(); document.getElementById('agendaLoginOverlay')?.classList.add('open'); };
+      q('#pcForm').onsubmit = event => {
+        event.preventDefault();
+        ocupado(async () => {
+          await conectarPc(q('#pcCodigo').value, q('#pcUrlManual').value);
+          q('#pcCodigo').value = '';
+          toast('Aparelho conectado ao PC.');
+          setTimeout(() => location.reload(), 700);
+        }, 'Conectando ao PC…');
+      };
+      q('#pcEnviarTudo').onclick = () => ocupado(async () => {
+        const r = await enviarTudoAoPc();
+        toast(`Enviado ao PC: ${r.enviados.length} documento(s).`);
+      }, 'Enviando tudo ao PC…');
+      q('#pcBaixarTudo').onclick = () => ocupado(async () => { if (await baixarTudoDoPc()) toast('Dados do PC baixados.'); }, 'Baixando do PC…');
+      q('#pcDesconectar').onclick = () => {
+        if (!window.confirm('Desconectar este aparelho do PC? Os dados continuam neste aparelho.')) return;
+        desconectarPc(); location.reload();
+      };
     }
-    const c = cfg();
-    dialog.querySelector('#sharedSyncStatus').textContent = session?.user && c.workspaceOwnerId
-      ? `Conectado à agenda de ${c.username || 'usuário'}. Última sincronização: ${c.lastSyncAt ? new Date(c.lastSyncAt).toLocaleString('pt-BR') : 'ainda não realizada'}.`
-      : 'Este aparelho ainda precisa ser vinculado usando usuário e e-mail.';
+    function atualizar() {
+      const c = cfg(), p = pcCfg(), q = s => dialog.querySelector(s);
+      const pc = modoPc();
+      q('#pcConectar').hidden = pc;
+      ['#pcEnviarTudo', '#pcBaixarTudo', '#pcDesconectar'].forEach(s => { q(s).hidden = !pc; });
+      q('#sharedAccess').hidden = pc;
+      q('#sharedSyncNow').hidden = pc ? !p.pronto : false;
+      q('#sharedSyncStatus').textContent = pc ? statusPc() : session?.user && c.workspaceOwnerId
+        ? `Conectado à agenda de ${c.username || 'usuário'}. Última sincronização: ${c.lastSyncAt ? new Date(c.lastSyncAt).toLocaleString('pt-BR') : 'ainda não realizada'}.`
+        : 'Este aparelho ainda precisa ser vinculado usando usuário e e-mail.';
+      q('#pcInfo').textContent = pc
+        ? `${p.aparelho?.nome || 'Aparelho'} · agenda de ${p.dono?.nome || '?'}${p.usuario && p.usuario.nome !== p.dono?.nome ? ` (como ${p.usuario.nome})` : ''} · última sincronização: ${c.lastSyncAt ? new Date(c.lastSyncAt).toLocaleString('pt-BR') : 'ainda não'}`
+        : '';
+    }
+    dialog.__atualizar = atualizar;
+    atualizar();
     if (!dialog.open) dialog.showModal();
   }
 
   function render(message = '') {
+    const dialog = document.getElementById(DIALOG_ID);
+    if (dialog && dialog.open && dialog.__atualizar && !message) { try { dialog.__atualizar(); } catch (_) {} }
     const dot = document.getElementById(DOT_ID);
     if (!dot) return;
+    if (modoPc()) {
+      const fora = pcOnline === false;
+      dot.className = syncing ? 'syncing' : (lastError || fora || !pcCfg().pronto) ? 'error' : 'online';
+      dot.title = message || (pcCfg().pronto ? statusPc() : 'PC: falta a carga inicial');
+      return;
+    }
     dot.className = syncing ? 'syncing' : lastError ? 'error' : session?.user && cfg().workspaceOwnerId ? 'online' : '';
     dot.title = message || lastError || (session?.user && cfg().workspaceOwnerId ? 'Agenda sincronizada' : 'Vincule este aparelho');
   }
@@ -507,9 +835,29 @@
     checkVersions({ force: true }).catch(() => {});
   }
 
+  // Modo PC: nada de Supabase para os documentos. Pendência local sobe primeiro
+  // (mesclando), depois baixa só o que mudou; sem carga inicial, só avisa.
+  async function bootPc() {
+    if (!pcCfg().pronto) {
+      render();
+      setTimeout(() => { try { openDialog(); } catch (_) {} }, 900);
+      return;
+    }
+    try {
+      pcFetch('/api/eu').then(eu => savePc({ donos: eu.donos || [], dono: eu.dono, usuario: eu.usuario })).catch(() => {});
+      if (!Object.keys(knownVersions()).length && !Object.keys(dirty()).some(k => DOCUMENTS[k])) await pullAll();
+      else await checkVersions({ force: true });
+    } catch (error) { registrarFalha(); handle(error); }
+    laçoAvisos();
+  }
+
   async function boot() {
     patchStorage(); ensureUI();
     new MutationObserver(ensureUI).observe(document.body, { childList: true, subtree: true });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) resyncIfLinked(); });
+    window.addEventListener('online', resyncIfLinked);
+    setInterval(() => { checkVersions().catch(() => {}); }, 60000);
+    if (modoPc()) return bootPc();
     try {
       await getClient();
       if (session?.user && cfg().workspaceOwnerId) {
@@ -521,9 +869,6 @@
         await subscribe();
       }
     } catch (error) { registrarFalha(); handle(error); }
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) resyncIfLinked(); });
-    window.addEventListener('online', resyncIfLinked);
-    setInterval(() => { checkVersions().catch(() => {}); }, 60000);
   }
 
   // getAccessToken: token da sessão atual (renovado pelo cliente se expirou), para
@@ -532,6 +877,12 @@
     try { const sb = await getClient(); const r = await sb.auth.getSession(); return r?.data?.session?.access_token || null; }
     catch (_) { return null; }
   };
-  window.SupabaseAgenda = { getConfig: cfg, openDialog, pushAll: () => pushDocs(), pullAll: () => checkVersions({ force: true }), pullFull: pullAll, pushDirty: syncNow, syncNow, getUser: () => session?.user || null, getAccessToken };
+  const getUser = () => modoPc() ? (pcCfg().usuario ? { id: pcCfg().usuario.user_id, nome: pcCfg().usuario.nome } : null) : (session?.user || null);
+  window.SupabaseAgenda = {
+    getConfig: cfg, openDialog, openPcDialog: openDialog, pushAll: () => pushDocs(), pullAll: () => checkVersions({ force: true }), pullFull: pullAll,
+    pushDirty: syncNow, syncNow, getUser, getAccessToken,
+    // servidor no PC
+    modoPc, conectarPc, enviarTudoAoPc, baixarTudoDoPc, desconectarPc, lerDocsParceiro, statusPc
+  };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

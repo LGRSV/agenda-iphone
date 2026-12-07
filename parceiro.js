@@ -43,14 +43,22 @@
 
   // Busca tarefas + notas do parceiro (a RLS garante que só vem o permitido).
   async function fetchPartner() {
-    const sb = await getClient();
-    const { data: u } = await sb.auth.getUser();
-    const me = u?.user?.id || myId();
-    const { data: rows, error } = await sb.from('agenda_documents')
-      .select('user_id,document_key,payload')
-      .in('document_key', ['tasks', 'notes'])
-      .neq('user_id', me);
-    if (error) throw error;
+    let rows;
+    const sa = window.SupabaseAgenda;
+    if (sa && sa.modoPc && sa.modoPc()) {
+      // Servidor no PC: só vem a agenda de quem deu acesso a esta pessoa (acesso no servidor).
+      rows = await sa.lerDocsParceiro(['tasks', 'notes']);
+    } else {
+      const sb = await getClient();
+      const { data: u } = await sb.auth.getUser();
+      const me = u?.user?.id || myId();
+      const resp = await sb.from('agenda_documents')
+        .select('user_id,document_key,payload')
+        .in('document_key', ['tasks', 'notes'])
+        .neq('user_id', me);
+      if (resp.error) throw resp.error;
+      rows = resp.data;
+    }
     if (!rows || !rows.length) return null;
     const id = rows[0].user_id;
     const doc = k => (rows.find(r => r.user_id === id && r.document_key === k) || {}).payload;

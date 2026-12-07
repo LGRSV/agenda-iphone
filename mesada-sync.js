@@ -73,15 +73,23 @@
     if (rodando) return;
     rodando = true;
     try {
-      const c = cfg();
-      if (!c.url || !c.publishableKey) return;
-      const sb = await getClient();
-      const { data: u } = await sb.auth.getUser();
-      const eu = u?.user?.id || String(cfg().workspaceOwnerId || '');
-      if (!eu) return;
-      const { data: rows, error } = await sb.from('agenda_documents')
-        .select('user_id,payload').eq('document_key', 'tasks').neq('user_id', eu);
-      if (error || !rows || !rows.length) return;
+      let rows;
+      const sa = window.SupabaseAgenda;
+      if (sa && sa.modoPc && sa.modoPc()) {
+        rows = await sa.lerDocsParceiro(['tasks']);   // servidor no PC (06/12/2026)
+      } else {
+        const c = cfg();
+        if (!c.url || !c.publishableKey) return;
+        const sb = await getClient();
+        const { data: u } = await sb.auth.getUser();
+        const eu = u?.user?.id || String(cfg().workspaceOwnerId || '');
+        if (!eu) return;
+        const resp = await sb.from('agenda_documents')
+          .select('user_id,payload').eq('document_key', 'tasks').neq('user_id', eu);
+        if (resp.error) return;
+        rows = resp.data;
+      }
+      if (!rows || !rows.length) return;
 
       const doParceiro = Array.isArray(rows[0].payload) ? rows[0].payload : [];
       const feitas = new Set(doParceiro.filter(t => isMesada(t) && t.done).map(t => t.date));

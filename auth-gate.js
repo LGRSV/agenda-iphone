@@ -17,6 +17,8 @@
 
   // Detecta a sessão persistida do Supabase (chave sb-<ref>-auth-token).
   const hasSession = () => {
+    // Aparelho pareado com o servidor do PC (agenda_pc_servidor_v1 com token) também abre.
+    try { const pc = JSON.parse(localStorage.getItem('agenda_pc_servidor_v1') || 'null'); if (pc && pc.token) return true; } catch (_) {}
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);

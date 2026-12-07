@@ -81,8 +81,15 @@
         <div class="field"><label for="agendaSimpleEmail">E-mail</label><input id="agendaSimpleEmail" name="email" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" value="${String(saved.email || '').replace(/"/g, '&quot;')}" placeholder="seuemail@exemplo.com" required></div>
         <div id="agendaSimpleStatus" class="status">Acesso sem senha pelo servidor seguro da Agenda.</div>
         <div class="actions"><button class="action primary" id="agendaSimpleEnter" type="submit">Entrar e sincronizar</button></div>
+        <div class="actions"><button class="action" id="agendaConectarPc" type="button">Conectar ao PC de casa (código)</button></div>
         <p class="security">Use exatamente o mesmo usuário e e-mail nos outros aparelhos.</p>
       </form>`;
+    // Servidor no PC (06/12/2026): pareamento por código, sem Supabase.
+    overlay.querySelector('#agendaConectarPc').addEventListener('click', () => {
+      const sa = window.SupabaseAgenda;
+      if (!sa || !sa.openPcDialog) { setStatus('O sincronizador ainda está carregando. Tente de novo em instantes.', true); return; }
+      sa.openPcDialog();
+    });
 
     overlay.querySelector('#agendaLoginClose').addEventListener('click', () => {
       overlay.classList.remove('open');

@@ -52,12 +52,24 @@
   async function boot(){
     const config=read(CONFIG_KEY,{});
     if(String(config.workspaceOwnerId||'')!==ANA){location.replace('./financeiro.html');return}
-    const {createClient}=await import(MODULE_URL);
-    const sb=createClient(config.url,config.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
-    const {data:userData}=await sb.auth.getUser();
-    if(!userData?.user){location.replace('./?locked=1');return}
-    const {data,error}=await sb.from('agenda_documents').select('payload,updated_at').eq('user_id',JOAO).eq('document_key','tasks').maybeSingle();
-    if(error)throw error;
+    let data;
+    const pc=read('agenda_pc_servidor_v1',{});
+    if(pc&&pc.token){
+      // Servidor no PC (06/12/2026): lê as tarefas do João se ele deu acesso à Ana no servidor.
+      const base=String(pc.urlManual||pc.url||'').replace(/\/$/,'');
+      const r=await fetch(`${base}/api/docs?dono=${JOAO}&chaves=tasks`,{cache:'no-store',headers:{Authorization:`Bearer ${pc.token}`}}).catch(()=>null);
+      if(!r)throw new Error('PC fora do ar. Tente de novo mais tarde.');
+      if(!r.ok)throw new Error(r.status===403?'O João ainda não liberou o financeiro no PC.':`PC respondeu ${r.status}.`);
+      data=((await r.json()).documentos||[])[0];
+    }else{
+      const {createClient}=await import(MODULE_URL);
+      const sb=createClient(config.url,config.publishableKey,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
+      const {data:userData}=await sb.auth.getUser();
+      if(!userData?.user){location.replace('./?locked=1');return}
+      const resp=await sb.from('agenda_documents').select('payload,updated_at').eq('user_id',JOAO).eq('document_key','tasks').maybeSingle();
+      if(resp.error)throw resp.error;
+      data=resp.data;
+    }
     const task=(Array.isArray(data?.payload)?data.payload:[]).find(item=>item?.id===SNAPSHOT_ID);
     const encoded=String(task?.text||'');
     snapshot=task?.financeSnapshot || (encoded.startsWith(SNAPSHOT_PREFIX)?JSON.parse(encoded.slice(SNAPSHOT_PREFIX.length)):null);

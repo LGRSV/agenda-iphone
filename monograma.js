@@ -11,6 +11,7 @@
     try { return String((JSON.parse(localStorage.getItem('agenda_app_profile_v1') || '{}') || {}).username || '').trim().toLowerCase(); } catch (_) { return ''; }
   };
   const temSessao = () => {
+    try { const pc = JSON.parse(localStorage.getItem('agenda_pc_servidor_v1') || 'null'); if (pc && pc.token) return true; } catch (_) {}
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
