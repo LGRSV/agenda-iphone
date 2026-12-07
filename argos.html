@@ -53,49 +53,101 @@
   <input type="file" id="arq" multiple hidden>
   <form id="form"><button type="button" class="clip" id="clip" aria-label="Anexar arquivo">+</button><textarea id="txt" rows="1" placeholder="Escreva para o PC de casa…" autocomplete="off"></textarea><button id="btn">Enviar</button></form>
   <script src="./supabase-project-config.js?v=1"></script>
+  <script src="./argos-pc.js?v=1"></script>
   <script type="module">
     const cfg = window.AgendaSupabaseConfig || window.SUPABASE_AGENDA_CONFIG || (window.getSupabaseAgendaConfig ? window.getSupabaseAgendaConfig() : {});
     const url = cfg.url || 'https://uabpevnjfcwidbjscowq.supabase.co';
     const key = cfg.publishableKey || 'sb_publishable_SHH7EV0MT5grOTdCFM-V-w_FqPrtzPh';
     const $ = id => document.getElementById(id);
-    const lista = $('lista'), vistos = new Set();
+    const lista = $('lista'), vistos = new Map();
     const hora = ts => { const d = new Date(ts), hoje = new Date();
       return (d.toDateString() === hoje.toDateString() ? '' : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ') +
              d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
-    const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm');
-    const sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
-    const { data } = await sb.auth.getSession();
-    const uid = data?.session?.user?.id;
-    if (!uid) { location.replace('./?locked=1'); throw new Error('sem login'); }
-    sb.realtime.setAuth(data.session.access_token);
-    sb.auth.onAuthStateChange((_, s) => { if (s?.access_token) sb.realtime.setAuth(s.access_token); });
+    const rotulo = m => hora(m.criado) + (m.de === 'joao' ? (m.status === 'entregue' ? ' · entregue' : ' · enviando') : '');
 
-    function mostrar(m) {
-      if (vistos.has(m.id)) return; vistos.add(m.id);
+    // 06/12/2026: dois caminhos. "pc" = servidor no PC de casa (aparelho pareado na agenda, argos-pc.js);
+    // "supabase" = como sempre foi (tabelas argos_chat/argos_envios/argos_tunel). O PC vem primeiro;
+    // se ele estiver fora e houver login do Supabase, a tela usa o Supabase.
+    const PC = window.ArgosPc && window.ArgosPc.ativo() ? window.ArgosPc : null;
+    let modo = null, sb = null, uid = null, versao = 0;
+    async function abrirSupabase() {
+      if (sb) return !!uid;
+      const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm');
+      sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+      const { data } = await sb.auth.getSession();
+      uid = data?.session?.user?.id || null;
+      if (!uid) return false;
+      sb.realtime.setAuth(data.session.access_token);
+      sb.auth.onAuthStateChange((_, s) => { if (s?.access_token) sb.realtime.setAuth(s.access_token); });
+      return true;
+    }
+
+    // chave por caminho: os ids do PC e os do Supabase são contagens diferentes
+    function mostrar(m, origem = modo) {
+      const k = origem + ':' + m.id;
+      const velho = vistos.get(k);
+      if (velho) { velho.querySelector('.h').textContent = rotulo(m); return; }
       $('vazio')?.remove();
       const perto = lista.scrollHeight - lista.scrollTop - lista.clientHeight < 120;
       const d = document.createElement('div');
       d.className = 'msg ' + m.de;
+      d.dataset.criado = m.criado;
       d.textContent = m.texto;
       const h = document.createElement('span'); h.className = 'h';
-      h.textContent = hora(m.criado) + (m.de === 'joao' ? (m.status === 'entregue' ? ' · entregue' : ' · enviando') : '');
+      h.textContent = rotulo(m);
       h.dataset.id = m.id; d.appendChild(h);
-      lista.appendChild(d);
-      if (perto || m.de === 'joao') lista.scrollTop = lista.scrollHeight;
+      // em ordem de data (o histórico importado do Supabase chega com id novo)
+      const depois = [...lista.querySelectorAll('.msg')].find(x => x.dataset.criado > m.criado);
+      lista.insertBefore(d, depois || null);
+      vistos.set(k, d);
+      if (!depois && (perto || m.de === 'joao')) lista.scrollTop = lista.scrollHeight;
     }
-    async function carregar() {
+    function semMensagens() { if (!lista.querySelector('.msg') && $('vazio')) $('vazio').textContent = 'Nenhuma mensagem ainda.'; }
+
+    async function carregarPc() {
+      const r = await PC.chat();
+      versao = r.versao || 0;
+      r.mensagens.forEach(m => mostrar(m, 'pc'));
+      semMensagens();
+      lista.scrollTop = lista.scrollHeight;
+      PC.vigiar(async () => {
+        const n = await PC.chat(versao);
+        versao = Math.max(versao, n.versao || 0);
+        n.mensagens.forEach(m => mostrar(m, 'pc'));
+      });
+    }
+    async function carregarSupabase() {
       const { data: rows, error } = await sb.from('argos_chat').select('id,criado,de,texto,status').order('id', { ascending: false }).limit(200);
       if (error) { $('vazio').textContent = 'Não consegui abrir o chat: ' + error.message; return; }
-      if (!rows.length) $('vazio').textContent = 'Nenhuma mensagem ainda.';
-      rows.reverse().forEach(mostrar);
+      rows.reverse().forEach(m => mostrar(m, 'supabase'));
+      semMensagens();
       lista.scrollTop = lista.scrollHeight;
+      sb.channel('argos-chat')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'argos_chat', filter: `owner_id=eq.${uid}` }, ({ new: m }) => {
+          if (m && m.id) mostrar(m, 'supabase');
+        }).subscribe();
     }
-    sb.channel('argos-chat')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'argos_chat', filter: `owner_id=eq.${uid}` }, ({ new: m, eventType }) => {
-        if (eventType === 'UPDATE') { const h = lista.querySelector(`.h[data-id="${m.id}"]`); if (h && m.de === 'joao') h.textContent = hora(m.criado) + ' · entregue'; return; }
-        if (m && m.id) mostrar(m);
-      }).subscribe();
-    await carregar();
+
+    let erroPc = null;
+    if (PC) {
+      try { await carregarPc(); modo = 'pc'; $('sub').textContent = 'Pelo servidor do PC de casa'; }
+      catch (e) { erroPc = e; }
+    }
+    if (!modo) {
+      if (await abrirSupabase()) {
+        modo = 'supabase';
+        if (erroPc) $('sub').textContent = 'PC fora do ar: usando o Supabase';
+        await carregarSupabase();
+      } else if (PC) {
+        // pareado com o PC, sem login do Supabase: espera o PC voltar
+        modo = 'pc';
+        $('vazio').textContent = (erroPc && erroPc.message || 'PC fora do ar') + '. Tentando de novo…';
+        (async function tentar() {
+          try { await carregarPc(); $('sub').textContent = 'Pelo servidor do PC de casa'; }
+          catch (e) { $('vazio') && ($('vazio').textContent = e.message + '. Tentando de novo…'); setTimeout(tentar, 15000); }
+        })();
+      } else { location.replace('./?locked=1'); throw new Error('sem login'); }
+    }
 
     // ---------------------------------------------------------------- envio de arquivos
     const LIMITE = 20 * 1024 ** 3, LIMITE_BANCO = 4 * 1024 ** 3;
@@ -104,7 +156,7 @@
     const espera = ms => new Promise(ok => setTimeout(ok, ms));
     const fmt = n => n >= 1073741824 ? (n / 1073741824).toFixed(2).replace('.', ',') + ' GB' : (n / 1048576).toFixed(n < 10485760 ? 1 : 0).replace('.', ',') + ' MB';
     const tempo = s => !isFinite(s) || s <= 0 ? '...' : s < 60 ? Math.ceil(s) + ' s' : s < 3600 ? Math.round(s / 60) + ' min' : Math.floor(s / 3600) + ' h ' + Math.round(s % 3600 / 60) + ' min';
-    async function tokenAtual() { const { data: d } = await sb.auth.getSession(); return d?.session?.access_token || ''; }
+    async function tokenAtual() { if (!sb) return ''; const { data: d } = await sb.auth.getSession(); return d?.session?.access_token || ''; }
 
     function cartao(file) {
       const c = document.createElement('div'); c.className = 'envio';
@@ -196,21 +248,38 @@
       if (file.size > LIMITE) { alert(file.name + ' passa de 20 GB.'); return; }
       const ui = cartao(file);
       ui.estado('preparando');
-      let r = null;
+      let r = null, pelo = modo;
       try {
-        const { data: t } = await sb.from('argos_tunel').select('url').maybeSingle();
-        if (t && t.url) {
-          try { r = await direto(file, t.url, ui); }
-          catch (e) { if (!e.rede) throw e; }      // a rede não alcança o PC (ex.: Energisa): vai pelo banco
+        if (modo === 'pc') {
+          try { r = await PC.enviarArquivo(file, ui, subir); }
+          catch (e) {   // o PC não responde: com login do Supabase, vai pelo caminho antigo
+            if (!e.rede || !(await abrirSupabase())) throw e;
+            pelo = 'supabase';
+          }
         }
-        if (!r) r = await pelobanco(file, ui);
+        if (!r) r = await pelaNuvem(file, ui);
       } catch (e) { ui.erro(e.message || String(e)); return; }
       ui.progresso(file.size); ui.el.classList.add('ok'); ui.estado('chegou');
       const anexo = { nome: file.name, tamanho: file.size, local: true, caminho: r.caminho };
-      const { data: m, error } = await sb.from('argos_chat').insert({ de: 'joao', texto: '[anexo] ' + file.name + ' (' + fmt(file.size) + ')', anexo }).select('id,criado,de,texto,status').single();
+      const texto = '[anexo] ' + file.name + ' (' + fmt(file.size) + ')';
       setTimeout(() => ui.el.remove(), 1500);
-      if (error) { alert('O arquivo chegou no PC, mas a mensagem não: ' + error.message); return; }
-      mostrar(m);
+      try { mostrar(await mandarTexto(texto, anexo, pelo), pelo); }
+      catch (e) { alert('O arquivo chegou no PC, mas a mensagem não: ' + (e.message || e)); }
+    }
+    // caminho antigo (Supabase): túnel do argos_upload.py (argos_tunel) e, se a rede bloquear, pelo banco
+    async function pelaNuvem(file, ui) {
+      const { data: t } = await sb.from('argos_tunel').select('url').maybeSingle();
+      if (t && t.url) {
+        try { return await direto(file, t.url, ui); }
+        catch (e) { if (!e.rede) throw e; }      // a rede não alcança o PC (ex.: Energisa): vai pelo banco
+      }
+      return pelobanco(file, ui);
+    }
+    async function mandarTexto(texto, anexo, pelo = modo) {
+      if (pelo === 'pc') return PC.enviar(texto, anexo);
+      const { data: m, error } = await sb.from('argos_chat').insert({ de: 'joao', texto, ...(anexo ? { anexo } : {}) }).select('id,criado,de,texto,status').single();
+      if (error) throw error;
+      return m;
     }
     $('clip').addEventListener('click', () => { $('arq').value = ''; $('arq').click(); });
     $('arq').addEventListener('change', async e => { for (const f of [...e.target.files]) await anexar(f); });
@@ -242,10 +311,18 @@
       e.preventDefault();
       const t = txt.value.trim(); if (!t) return;
       btn.disabled = true;
-      const { data: m, error } = await sb.from('argos_chat').insert({ de: 'joao', texto: t }).select('id,criado,de,texto,status').single();
+      let m = null, pelo = modo;
+      try { m = await mandarTexto(t, null, pelo); }
+      catch (e) {
+        // PC fora no meio da conversa: com login do Supabase, a mensagem vai por lá (o argos_zap lê os dois)
+        if (pelo === 'pc' && e.rede && await abrirSupabase().catch(() => false)) {
+          pelo = 'supabase';
+          try { m = await mandarTexto(t, null, pelo); } catch (e2) { e = e2; }
+        }
+        if (!m) { btn.disabled = false; alert('Não enviou: ' + (e.message || e)); return; }
+      }
       btn.disabled = false;
-      if (error) { alert('Não enviou: ' + error.message); return; }
-      txt.value = ''; txt.style.height = 'auto'; mostrar(m);
+      txt.value = ''; txt.style.height = 'auto'; mostrar(m, pelo);
     });
   </script>
 </body>
