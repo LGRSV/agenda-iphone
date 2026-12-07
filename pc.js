@@ -12,6 +12,32 @@ const lim = v => Math.min(1, Math.max(0, v));
 const TELA_N = Math.max(1, parseInt(new URLSearchParams(location.search).get('tela'), 10) || 1);
 
 let sb, uid, url, key, modo = 'clique', ultimoXY = { x: 0.5, y: 0.5 };
+// 07/12/2026: login único. Aparelho pareado com o servidor do PC (LoginUnico, login-unico.js) usa o "correio" do
+// servidor (/api/pc/*, pelo túnel ou pela ponte da Vercel) no lugar das tabelas pc_remoto_* e do bucket do Supabase.
+// Sem pareamento, tudo segue pelo Supabase como antes.
+const LU = window.LoginUnico;
+let porPc = false, seqQuadro = 0, filaCmd = Promise.resolve();
+async function novoSinal(oferta) {
+  if (porPc) return (await LU.pedir('/api/pc/sinal', { method: 'POST', body: { oferta } })).id;
+  const { data: s, error } = await sb.from('pc_remoto_sinal').insert({ oferta }).select('id').single();
+  if (error) throw error;
+  return s.id;
+}
+async function lerResposta(id, ms) {
+  if (porPc) return (await LU.pedir(`/api/pc/sinal/${encodeURIComponent(id)}?espera=${Math.max(0, Math.min(8, ms / 1000)).toFixed(1)}`, { timeout: 15000 })).resposta || '';
+  await esperar(300);
+  const { data } = await sb.from('pc_remoto_sinal').select('resposta').eq('id', id).maybeSingle();
+  return data?.resposta || '';
+}
+function marcarAtivo(seg) {   // seg = 0: ninguém olhando a foto (o PC para de mandar)
+  if (porPc) return LU.pedir('/api/pc/ativo', { method: 'POST', body: { segundos: seg } }).catch(() => { });
+  return seg ? sb.from('pc_remoto_estado').upsert({ owner_id: uid, ativo_ate: new Date(Date.now() + seg * 1000).toISOString() }, { onConflict: 'owner_id' })
+    : sb.from('pc_remoto_estado').update({ ativo_ate: new Date().toISOString() }).eq('owner_id', uid);
+}
+function comando(c) {   // em fila: texto e Enter chegam na ordem
+  if (porPc) { filaCmd = filaCmd.then(() => LU.pedir('/api/pc/comando', { method: 'POST', body: c })).catch(() => { }); return; }
+  sb.from('pc_remoto_comandos').insert(c).then(() => { });
+}
 let pc = null, dc = null, video = false, fps = 0;          // modo vídeo
 let foto = false, urlAtual = '', quadroOk = 0, timerAtivo = null; // modo foto (abre na hora)
 let tentando = false, retry = null;
@@ -24,7 +50,7 @@ function carregarIce() {
   if (iceProm) return iceProm;
   iceProm = (async () => {
     try {
-      const r = await Promise.race([sb.functions.invoke('pc-turn', { body: {} }), esperar(2500).then(() => ({ error: new Error('lento') }))]);
+      const r = porPc ? {} : await Promise.race([sb.functions.invoke('pc-turn', { body: {} }), esperar(2500).then(() => ({ error: new Error('lento') }))]);
       let lista = r?.data?.iceServers, turn = !!r?.data?.turn;
       if (!turn) {   // 30/11/2026: a chave TURN fica só no PC; pede a ele credenciais de 1 h pela tabela de sinal
         const doPc = await icePeloPc().catch(() => null);
@@ -43,26 +69,28 @@ function carregarIce() {
 }
 
 async function icePeloPc() {
-  const { data: s, error } = await sb.from('pc_remoto_sinal').insert({ oferta: 'ice?' }).select('id').single();
-  if (error) throw error;
+  const id = await novoSinal('ice?');
   const fim = Date.now() + 5000;
   while (Date.now() < fim) {
-    await esperar(300);
-    const { data } = await sb.from('pc_remoto_sinal').select('resposta').eq('id', s.id).maybeSingle();
-    if (data?.resposta) return JSON.parse(data.resposta);
+    const resposta = await lerResposta(id, fim - Date.now());
+    if (resposta) return JSON.parse(resposta);
   }
   return null;
 }
 
 async function iniciar() {
-  const conf = cfg.url ? cfg : (window.getSupabaseAgendaConfig ? window.getSupabaseAgendaConfig() : {});
-  url = conf.url || 'https://uabpevnjfcwidbjscowq.supabase.co';
-  key = conf.publishableKey || 'sb_publishable_SHH7EV0MT5grOTdCFM-V-w_FqPrtzPh';
-  const { createClient } = await import(MODULE_URL);
-  sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
-  const { data } = await sb.auth.getSession();
-  uid = data?.session?.user?.id;
-  if (!uid) { location.replace('./?locked=1'); return; }
+  porPc = !!(LU && LU.pareado());
+  if (porPc) uid = LU.usuario()?.id || 'pc';
+  else {
+    const conf = cfg.url ? cfg : (window.getSupabaseAgendaConfig ? window.getSupabaseAgendaConfig() : {});
+    url = conf.url || 'https://uabpevnjfcwidbjscowq.supabase.co';
+    key = conf.publishableKey || 'sb_publishable_SHH7EV0MT5grOTdCFM-V-w_FqPrtzPh';
+    const { createClient } = await import(MODULE_URL);
+    sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+    const { data } = await sb.auth.getSession();
+    uid = data?.session?.user?.id;
+    if (!uid) { location.replace('./?locked=1'); return; }
+  }
   setInterval(status, 4000);
   if (TELA_N > 1) { document.title = `PC remoto · Tela ${TELA_N}`; document.querySelector('.head h1').textContent = `PC remoto · Tela ${TELA_N}`; }
   el('vazio').textContent = 'Abrindo a tela do PC…';
@@ -117,14 +145,9 @@ async function conectarVideo(limite) {
     const t = setTimeout(ok, iceTurn ? 2000 : 1200);
     pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); ok(); } });
   });
-  const { data: s, error } = await sb.from('pc_remoto_sinal').insert({ oferta: (TELA_N > 1 ? `tela:${TELA_N}\n` : '') + pc.localDescription.sdp }).select('id').single();
-  if (error) throw error;
+  const sid = await novoSinal((TELA_N > 1 ? `tela:${TELA_N}\n` : '') + pc.localDescription.sdp);
   let resposta = '';
-  while (!resposta && restante() > 0) {   // o PC responde em ~1,5 s
-    await esperar(300);
-    const { data } = await sb.from('pc_remoto_sinal').select('resposta').eq('id', s.id).maybeSingle();
-    resposta = data?.resposta || '';
-  }
+  while (!resposta && restante() > 0) resposta = await lerResposta(sid, restante());   // o PC responde em ~1,5 s
   if (!resposta) throw new Error('o PC não respondeu a tempo');
   const meu = pc;
   await pc.setRemoteDescription({ type: 'answer', sdp: resposta });
@@ -132,7 +155,7 @@ async function conectarVideo(limite) {
   if (pc !== meu || pc.connectionState !== 'connected') throw new Error('sem conexão direta em ' + Math.round(limite / 1000) + ' s');
   video = true; foto = false; clearInterval(timerAtivo); timerAtivo = null;
   el('img').hidden = true; el('video').hidden = false; el('vazio').hidden = true;
-  sb.from('pc_remoto_estado').update({ ativo_ate: new Date().toISOString() }).eq('owner_id', uid).then(() => { });   // o PC para de mandar fotos
+  Promise.resolve(marcarAtivo(0)).then(() => { });   // o PC para de mandar fotos
   medirFps();
 }
 
@@ -165,12 +188,28 @@ function modoFoto() {
 
 async function manterAtivo() {   // avisa o pc_remoto.py que tem alguém olhando (vale 60 s)
   if (document.hidden || !foto) return;
-  await sb.from('pc_remoto_estado').upsert({ owner_id: uid, ativo_ate: new Date(Date.now() + 60000).toISOString() }, { onConflict: 'owner_id' });
+  await marcarAtivo(60);
 }
 
 async function quadros() {
   while (foto) {
     if (document.hidden) { await esperar(1000); continue; }
+    if (porPc) {   // long-poll curto (até 8 s): volta assim que o PC manda um quadro novo
+      let pausa = 1000;
+      try {
+        const r = await LU.pedir(`/api/pc/quadro?desde=${seqQuadro}&espera=8`, { resposta: 'blob', timeout: 15000 });
+        const n = Number(r.headers.get('X-Quadro-Seq'));
+        pausa = Number.isFinite(n) && n > 0 ? 0 : 450;   // sem o número (cabeçalho cortado), pergunta com calma
+        if (pausa === 0) seqQuadro = n;
+        if (r.blob && r.blob.size) {
+          const novo = URL.createObjectURL(r.blob), img = el('img');
+          img.onload = () => { if (urlAtual) URL.revokeObjectURL(urlAtual); urlAtual = novo; };
+          img.src = novo; img.hidden = false; el('vazio').hidden = true; quadroOk = Date.now();
+        }
+      } catch (_) { }
+      await esperar(pausa);
+      continue;
+    }
     try {
       const { data: s } = await sb.auth.getSession();
       const r = await fetch(`${url}/storage/v1/object/authenticated/pc-remoto/${uid}/tela.jpg?t=${Date.now()}`, {
@@ -190,8 +229,15 @@ async function status() {
     el('status').innerHTML = `<span class="dot on"></span>Vídeo ao vivo${fps ? ` · ${fps} q/s` : ''}`;
     return;
   }
-  const { data } = await sb.from('pc_remoto_estado').select('pc_visto').maybeSingle();
-  const seg = data?.pc_visto ? (Date.now() - new Date(data.pc_visto)) / 1000 : Infinity;
+  let seg = Infinity;
+  if (porPc) {
+    const e = await LU.pedir('/api/pc/estado').catch(() => null);
+    const vs = [e?.visto_ha, e?.rtc_visto_ha].filter(v => typeof v === 'number');
+    if (vs.length) seg = Math.min(...vs);
+  } else {
+    const { data } = await sb.from('pc_remoto_estado').select('pc_visto').maybeSingle();
+    seg = data?.pc_visto ? (Date.now() - new Date(data.pc_visto)) / 1000 : Infinity;
+  }
   el('status').innerHTML = seg < 15
     ? `<span class="dot on"></span>PC online · ${foto ? (Date.now() - quadroOk < 6000 ? (tentando ? 'foto · conectando vídeo…' : 'modo foto · toque aqui p/ vídeo') : 'aguardando tela…') : 'conectando…'}`
     : `<span class="dot"></span>PC offline${isFinite(seg) ? ` há ${Math.round(seg / 60)} min` : ''}`;
@@ -203,10 +249,10 @@ function enviar(m) {
   if (dc && dc.readyState === 'open') { dc.send(JSON.stringify(m)); return; }
   // modo foto: só os comandos que a fila do pc_remoto.py entende
   const xy = 'x' in m ? { x: m.x, y: m.y } : {};
-  if (m.t === 'click') sb.from('pc_remoto_comandos').insert({ tipo: m.b === 'right' ? 'direito' : m.n === 2 ? 'duplo' : 'clique', ...xy }).then(() => { });
-  else if (m.t === 'wheel') sb.from('pc_remoto_comandos').insert({ tipo: 'scroll', ...xy, valor: String(m.d) }).then(() => { });
-  else if (m.t === 'key') sb.from('pc_remoto_comandos').insert({ tipo: 'tecla', valor: m.k }).then(() => { });
-  else if (m.t === 'text') sb.from('pc_remoto_comandos').insert({ tipo: 'texto', valor: m.s }).then(() => { });
+  if (m.t === 'click') comando({ tipo: m.b === 'right' ? 'direito' : m.n === 2 ? 'duplo' : 'clique', ...xy });
+  else if (m.t === 'wheel') comando({ tipo: 'scroll', ...xy, valor: String(m.d) });
+  else if (m.t === 'key') comando({ tipo: 'tecla', valor: m.k });
+  else if (m.t === 'text') comando({ tipo: 'texto', valor: m.s });
 }
 
 function posicao(e, alvo, livre) {   // ponto tocado → coordenada 0–1 da tela do PC (desconta as faixas pretas do vídeo)
@@ -390,7 +436,7 @@ document.addEventListener('visibilitychange', async () => {
   if (document.hidden) {   // saiu da página: libera o PC
     clearTimeout(retry);
     if (video) { fechar(); foto = false; }
-    await sb.from('pc_remoto_estado').update({ ativo_ate: new Date().toISOString() }).eq('owner_id', uid);
+    await marcarAtivo(0);
   } else {
     if (!video && !foto) modoFoto(); else if (foto) manterAtivo();
     if (!video) tentarVideo();

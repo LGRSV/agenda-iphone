@@ -56,7 +56,7 @@
     .acoes{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
     @media(min-width:1000px){body{max-width:1600px}.layout{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(330px,1fr);gap:18px;align-items:start}.player{top:10px}.lado{max-height:calc(100vh - 90px);overflow-y:auto;padding-right:4px}.lista{grid-template-columns:1fr}.tela{max-height:calc(100vh - 150px)}}
   </style>
-  <script>(function(){try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||!/^sb-.*-auth-token$/.test(k))continue;var r=JSON.parse(localStorage.getItem(k)||'null'),s=r&&(r.currentSession||r.session||r);if(s&&(s.refresh_token||s.access_token))return;}}catch(_){}location.replace('./?locked=1');})();</script>
+  <script>(function(){try{var pc=JSON.parse(localStorage.getItem('agenda_pc_servidor_v1')||'null');if(pc&&pc.token)return;}catch(_){}try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||!/^sb-.*-auth-token$/.test(k))continue;var r=JSON.parse(localStorage.getItem(k)||'null'),s=r&&(r.currentSession||r.session||r);if(s&&(s.refresh_token||s.access_token))return;}}catch(_){}location.replace('./?locked=1');})();</script><script src="./login-unico.js?v=1"></script>
 </head>
 <body>
   <header>
@@ -260,7 +260,7 @@
         const sb = createClient(conf.url || 'https://uabpevnjfcwidbjscowq.supabase.co', conf.publishableKey || 'sb_publishable_SHH7EV0MT5grOTdCFM-V-w_FqPrtzPh',
           { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
         const { data } = await sb.auth.getSession();
-        if (!data?.session) { location.replace('./?locked=1'); return; }
+        if (!data?.session) { (window.LoginUnico ? LoginUnico.semSupabase() : location.replace('./?locked=1')); return; }
       }
       // listas que o próprio usuário adicionou (servidor+usuário+senha ou link M3U), guardadas só neste aparelho
       const EXTRA = 'tv_listas';

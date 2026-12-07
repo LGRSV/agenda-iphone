@@ -73,7 +73,7 @@ async function iniciar() {
   sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
   const { data } = await sb.auth.getSession();
   uid = data?.session?.user?.id;
-  if (!uid) { location.replace('./?locked=1'); return; }
+  if (!uid) { (window.LoginUnico ? LoginUnico.semSupabase() : location.replace('./?locked=1')); return; }
   el('nome').value = localStorage.getItem('compartilhar_nome') || 'Notebook';
   carregarIce();
   limparVelhos();

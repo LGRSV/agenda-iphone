@@ -63,7 +63,7 @@
     .nota{color:var(--muted);font-size:12px;line-height:1.5;margin:26px 4vw 0}
     @media(max-width:700px){.hero{height:auto;min-height:72vw}.card{width:42vw}}
   </style>
-  <script>(function(){try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||!/^sb-.*-auth-token$/.test(k))continue;var r=JSON.parse(localStorage.getItem(k)||'null'),s=r&&(r.currentSession||r.session||r);if(s&&(s.refresh_token||s.access_token))return;}}catch(_){}location.replace('./?locked=1');})();</script>
+  <script>(function(){try{var pc=JSON.parse(localStorage.getItem('agenda_pc_servidor_v1')||'null');if(pc&&pc.token)return;}catch(_){}try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||!/^sb-.*-auth-token$/.test(k))continue;var r=JSON.parse(localStorage.getItem(k)||'null'),s=r&&(r.currentSession||r.session||r);if(s&&(s.refresh_token||s.access_token))return;}}catch(_){}location.replace('./?locked=1');})();</script><script src="./login-unico.js?v=1"></script>
 </head>
 <body>
   <header>
@@ -258,7 +258,7 @@
         const sb = createClient(conf.url || 'https://uabpevnjfcwidbjscowq.supabase.co', conf.publishableKey || 'sb_publishable_SHH7EV0MT5grOTdCFM-V-w_FqPrtzPh',
           { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
         const { data } = await sb.auth.getSession();
-        if (!data?.session) { location.replace('./?locked=1'); return; }
+        if (!data?.session) { (window.LoginUnico ? LoginUnico.semSupabase() : location.replace('./?locked=1')); return; }
         $('nota').innerHTML = 'Clássicos em domínio público do Internet Archive, sem anúncios. Seus próprios filmes, séries e vídeos aparecem no Cinema do PC: atalho <b>Cinema</b> na Área de Trabalho ou, no Wi-Fi de casa, <b>http://192.168.0.5:8790/cinema</b>.';
       } else {
         $('voltar').href = '/'; $('voltar').title = 'TV';

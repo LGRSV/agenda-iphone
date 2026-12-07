@@ -48,7 +48,7 @@ async function iniciar() {
   sb = createClient(cfg.url, cfg.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
   const { data } = await sb.auth.getSession();
   const uid = data?.session?.user?.id;
-  if (!uid) { location.replace('./?locked=1'); return; }
+  if (!uid) { (window.LoginUnico ? LoginUnico.semSupabase() : location.replace('./?locked=1')); return; }
   if (uid !== OWNER) { tela.innerHTML = `<div class="aviso err">${ERROS.forbidden}</div>`; el('novaBtn').hidden = true; el('busca').hidden = true; return; }
   el('busca').addEventListener('input', buscarDigitando);
   el('busca').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); irBusca(true); } });
@@ -61,7 +61,7 @@ async function iniciar() {
 async function api(body) {
   const { data } = await sb.auth.getSession();
   const tok = data?.session?.access_token;
-  if (!tok) { location.replace('./?locked=1'); return { ok: false, error: 'unauthorized' }; }
+  if (!tok) { (window.LoginUnico ? LoginUnico.semSupabase() : location.replace('./?locked=1')); return { ok: false, error: 'unauthorized' }; }
   try {
     const res = await fetch(cfg.url + '/functions/v1/jarvis-cerebro-app', {
       method: 'POST',

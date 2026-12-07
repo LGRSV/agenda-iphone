@@ -40,7 +40,7 @@ async function iniciar() {
   sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
   const { data } = await sb.auth.getSession();
   uid = data?.session?.user?.id;
-  if (!uid) { location.replace('./?locked=1'); return; }
+  if (!uid) { (window.LoginUnico ? LoginUnico.semSupabase() : location.replace('./?locked=1')); return; }
   // o canal do Realtime precisa do login, senão o RLS descarta os eventos sem avisar
   sb.realtime.setAuth(data.session.access_token);
   sb.auth.onAuthStateChange((_, sess) => { if (sess?.access_token) sb.realtime.setAuth(sess.access_token); });

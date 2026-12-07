@@ -83,7 +83,7 @@
   </style>
 </head>
 <body>
-  <script>(function(){try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||!/^sb-.*-auth-token$/.test(k))continue;var r=JSON.parse(localStorage.getItem(k)||'null'),s=r&&(r.currentSession||r.session||r);if(s&&(s.refresh_token||s.access_token))return;}}catch(_){}location.replace('./?locked=1');})();</script>
+  <script>(function(){try{var pc=JSON.parse(localStorage.getItem('agenda_pc_servidor_v1')||'null');if(pc&&pc.token)return;}catch(_){}try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||!/^sb-.*-auth-token$/.test(k))continue;var r=JSON.parse(localStorage.getItem(k)||'null'),s=r&&(r.currentSession||r.session||r);if(s&&(s.refresh_token||s.access_token))return;}}catch(_){}location.replace('./?locked=1');})();</script><script src="./login-unico.js?v=1"></script>
   <div class="wrap" id="wrap">
     <section class="pane list-pane">
       <header class="head"><a class="back" href="./" aria-label="Voltar à agenda">‹</a><div><h1 class="tit">WhatsApp</h1><p class="sub" id="status"><span class="dot"></span>conectando…</p></div></header>

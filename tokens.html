@@ -41,7 +41,7 @@
     .vazio{color:var(--muted);text-align:center;padding:40px 10px}
     @media(max-width:560px){.cards{grid-template-columns:1fr}.card{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}.card .v{margin:0}}
   </style>
-  <script>(function(){try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||!/^sb-.*-auth-token$/.test(k))continue;var r=JSON.parse(localStorage.getItem(k)||'null'),s=r&&(r.currentSession||r.session||r);if(s&&(s.refresh_token||s.access_token))return;}}catch(_){}location.replace('./?locked=1');})();</script>
+  <script>(function(){try{var pc=JSON.parse(localStorage.getItem('agenda_pc_servidor_v1')||'null');if(pc&&pc.token)return;}catch(_){}try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||!/^sb-.*-auth-token$/.test(k))continue;var r=JSON.parse(localStorage.getItem(k)||'null'),s=r&&(r.currentSession||r.session||r);if(s&&(s.refresh_token||s.access_token))return;}}catch(_){}location.replace('./?locked=1');})();</script><script src="./login-unico.js?v=1"></script>
 </head>
 <body>
   <header>
@@ -132,7 +132,7 @@
       const CHAVE_PUB = conf.publishableKey || 'sb_publishable_SHH7EV0MT5grOTdCFM-V-w_FqPrtzPh';
       sb = createClient(URL_SB, CHAVE_PUB, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
       const { data } = await sb.auth.getSession();
-      if (!data?.session) { location.replace('./?locked=1'); return; }
+      if (!data?.session) { (window.LoginUnico ? LoginUnico.semSupabase() : location.replace('./?locked=1')); return; }
       await carregar();
       setInterval(carregar, 60000);
     })();
