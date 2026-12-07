@@ -1,4 +1,4 @@
-const CACHE = 'agenda-lagares-v365-whatsapp-pc';
+const CACHE = 'agenda-lagares-v366-push-aprov-pc';
 const EDIT_SCRIPT = '<script src="./edit-enhancement.js?v=4" defer><\/script>';
 const TREINO_SCRIPT = '<script src="./treino.js?v=15" defer><\/script>';
 const PAINEL_SCRIPT = '<script src="./painel.js?v=2" defer><\/script>';
@@ -11,7 +11,7 @@ const SUPABASE_SCRIPT = '<script src="./supabase-shared-storage.js?v=16" defer><
 const SUPABASE_LOGIN_SCRIPT = '<script src="./supabase-login-ui.js?v=5" defer><\/script>';
 const SIMPLE_ACCESS_SCRIPT = '<script src="./supabase-simple-access.js?v=6" defer><\/script>';
 const SHARING_SCRIPT = '<script src="./agenda-sharing.js?v=6" defer><\/script>';
-const WEB_PUSH_SCRIPT = '<script src="./web-push.js?v=2" defer><\/script>';
+const WEB_PUSH_SCRIPT = '<script src="./web-push.js?v=3" defer><\/script>';
 const VIEWMODE_SCRIPT = '<script src="./viewmode.js?v=2" defer><\/script>';
 const HEADER_CLEANUP_SCRIPT = '<script src="./header-cleanup.js?v=6" defer><\/script>';
 const UNDO_SCRIPT = '<script src="./undo.js?v=1" defer><\/script>';

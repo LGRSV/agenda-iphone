@@ -53,6 +53,8 @@
     const params = new URLSearchParams(location.search);
     const decididos = new Map();
     let sb, URL_SB, CHAVE_PUB;
+    // 07/12/2026: aparelho pareado com o servidor do PC: lista e decisões pelo PC (/api/aprov/*), sem Supabase
+    const LU = window.LoginUnico, porPc = !!(LU && LU.pareado());
 
     // o código de uso único chega na notificação (link) ou fica guardado pelo service worker quando o push chega
     async function codigo(id) {
@@ -65,7 +67,10 @@
       btns.forEach(b => b.disabled = true);
       let data, error;
       const c = await codigo(id);
-      if (c) {
+      if (porPc) {
+        try { data = (await LU.pedir('/api/aprov/decidir', { method: 'POST', body: { id, decisao, codigo: c || undefined } })).resultado; }
+        catch (e) { error = e; }
+      } else if (c) {
         ({ data, error } = await sb.rpc('jarvis_aprov_decidir', { p_id: id, p_decisao: decisao, p_codigo: c }));
       } else {
         // aberto pela aba do app (sem a notificação): decide com o login; o servidor sela a decisão
@@ -90,8 +95,10 @@
     }
 
     async function carregar() {
-      const { data, error } = await sb.from('jarvis_aprovacoes').select('id,sessao,tipo,titulo,detalhe,status,criado_em,expira_em')
-        .order('criado_em', { ascending: false }).limit(15);
+      let data, error;
+      if (porPc) { try { data = await LU.pedir('/api/aprov/lista'); } catch (e) { error = e; } }
+      else ({ data, error } = await sb.from('jarvis_aprovacoes').select('id,sessao,tipo,titulo,detalhe,status,criado_em,expira_em')
+        .order('criado_em', { ascending: false }).limit(15));
       if (error) { $('estado').textContent = 'Erro: ' + error.message; return; }
       const agora = Date.now();
       const pend = data.filter(a => a.status === 'pendente' && new Date(a.expira_em) > agora);
@@ -130,6 +137,7 @@
     }
 
     (async () => {
+      if (!porPc) {
       const conf = window.getSupabaseAgendaConfig ? window.getSupabaseAgendaConfig() : (window.AgendaSupabaseConfig || {});
       const { createClient } = await import(MODULE_URL);
       URL_SB = conf.url || 'https://uabpevnjfcwidbjscowq.supabase.co';
@@ -138,6 +146,7 @@
         { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
       const { data } = await sb.auth.getSession();
       if (!data?.session) { (window.LoginUnico ? LoginUnico.semSupabase() : location.replace('./?locked=1')); return; }
+      }
       await carregar();
       // botão da notificação (Aprovar/Negar): já chega com id, código e decisão; decide sem mais toques
       const dAuto = params.get('d'), idAuto = params.get('id');

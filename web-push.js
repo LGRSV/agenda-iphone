@@ -19,6 +19,28 @@
   let clientPromise = null;
   let busy = false;
 
+  // 07/12/2026: aparelho pareado com o servidor do PC manda e recebe tudo por ele (login-unico.js), com a chave
+  // VAPID do PC. A assinatura antiga (chave do Supabase) não serve mais: o aparelho precisa tocar em "Ativar" de novo.
+  const pareadoPc = () => { try { return !!(JSON.parse(localStorage.getItem('agenda_pc_servidor_v1') || '{}') || {}).token; } catch (_) { return false; } };
+  let luPromise = null;
+  const lu = () => luPromise || (luPromise = window.LoginUnico ? Promise.resolve(window.LoginUnico) : new Promise((ok, falha) => {
+    const s = document.createElement('script'); s.src = './login-unico.js?v=1';
+    s.onload = () => ok(window.LoginUnico); s.onerror = () => falha(new Error('login-unico.js não carregou'));
+    document.head.appendChild(s);
+  }));
+  let chavePc = '';
+  const chaveVapid = async () => {
+    if (!pareadoPc()) return VAPID_PUBLIC_KEY;
+    if (!chavePc) chavePc = (await (await lu()).pedir('/api/push/chave')).publicKey;
+    return chavePc;
+  };
+  const mesmaChave = (subscription, chave) => {
+    try {
+      const atual = subscription?.options?.applicationServerKey;
+      return !atual || arrayBufferToBase64Url(atual) === chave;
+    } catch (_) { return true; }
+  };
+
   const readJson = (key, fallback = {}) => {
     try { return JSON.parse(localStorage.getItem(key) || '') || fallback; }
     catch (_) { return fallback; }
@@ -99,10 +121,15 @@
   };
 
   const saveSubscription = async subscription => {
-    const { sb, user } = await getAuthenticatedContext();
     const p256dh = subscription.getKey('p256dh');
     const auth = subscription.getKey('auth');
     if (!p256dh || !auth) throw new Error('O navegador não forneceu as chaves da assinatura.');
+    if (pareadoPc()) {
+      await (await lu()).pedir('/api/push/assinar', { method: 'POST', body: {
+        endpoint: subscription.endpoint, p256dh: arrayBufferToBase64Url(p256dh), auth: arrayBufferToBase64Url(auth), label: deviceLabel() } });
+      return;
+    }
+    const { sb, user } = await getAuthenticatedContext();
 
     const { error } = await sb.from('push_subscriptions').upsert({
       user_id: user.id,
@@ -134,7 +161,8 @@
     setBusy(true);
     setStatus('Solicitando autorização…');
     try {
-      await getAuthenticatedContext();
+      if (!pareadoPc()) await getAuthenticatedContext();
+      const chave = await chaveVapid();
       const permission = Notification.permission === 'default'
         ? await Notification.requestPermission()
         : Notification.permission;
@@ -142,10 +170,11 @@
 
       const registration = await ensureRegistration();
       let subscription = await registration.pushManager.getSubscription();
+      if (subscription && !mesmaChave(subscription, chave)) { await subscription.unsubscribe(); subscription = null; }   // chave antiga (Supabase)
       if (!subscription) {
         subscription = await registration.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+          applicationServerKey: urlBase64ToUint8Array(chave)
         });
       }
       await saveSubscription(subscription);
@@ -166,9 +195,14 @@
       const subscription = await currentSubscription();
       if (!subscription) throw new Error('Ative as notificações neste aparelho primeiro.');
       await saveSubscription(subscription);
-      const { sb } = await getAuthenticatedContext();
-      const { data, error } = await sb.functions.invoke('agenda-web-push', { body: { mode: 'test' } });
-      if (error) throw error;
+      let data;
+      if (pareadoPc()) data = await (await lu()).pedir('/api/push/teste', { method: 'POST', body: {} });
+      else {
+        const { sb } = await getAuthenticatedContext();
+        const r = await sb.functions.invoke('agenda-web-push', { body: { mode: 'test' } });
+        if (r.error) throw r.error;
+        data = r.data;
+      }
       if (!data?.ok) throw new Error(data?.error || 'O backend não confirmou o envio do teste.');
       setStatus('Teste enviado. A notificação deve aparecer em instantes.', 'success');
     } catch (error) {
@@ -186,12 +220,15 @@
       const subscription = await currentSubscription();
       if (subscription) {
         try {
-          const { sb, user } = await getAuthenticatedContext();
-          const { error } = await sb.from('push_subscriptions')
-            .delete()
-            .eq('user_id', user.id)
-            .eq('endpoint', subscription.endpoint);
-          if (error) throw error;
+          if (pareadoPc()) await (await lu()).pedir('/api/push/remover', { method: 'POST', body: { endpoint: subscription.endpoint } });
+          else {
+            const { sb, user } = await getAuthenticatedContext();
+            const { error } = await sb.from('push_subscriptions')
+              .delete()
+              .eq('user_id', user.id)
+              .eq('endpoint', subscription.endpoint);
+            if (error) throw error;
+          }
         } finally {
           await subscription.unsubscribe();
         }
@@ -221,13 +258,17 @@
 
     try {
       const subscription = await currentSubscription();
-      const active = Notification.permission === 'granted' && Boolean(subscription);
+      let chaveTrocada = false;
+      if (subscription && pareadoPc()) { try { chaveTrocada = !mesmaChave(subscription, await chaveVapid()); } catch (_) {} }
+      const active = Notification.permission === 'granted' && Boolean(subscription) && !chaveTrocada;
       activateButton.hidden = active;
       testButton.hidden = !active;
       disableButton.hidden = !active;
       if (active) {
         setStatus('Notificações em segundo plano estão ativas neste aparelho.', 'success');
         saveSubscription(subscription).catch(() => {});
+      } else if (chaveTrocada) {
+        setStatus('As notificações agora vêm do servidor do PC: toque em "Ativar notificações" uma vez neste aparelho.', 'error');
       } else if (Notification.permission === 'denied') {
         setStatus('As notificações estão bloqueadas nos Ajustes do iPhone.', 'error');
       } else if (isIOS() && !isStandalone()) {
