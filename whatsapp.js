@@ -19,6 +19,51 @@ const ROTULO = { image: '📷 Foto', audio: '🎤 Áudio', video: '🎬 Vídeo (
 
 let sb, uid, chats = [], atual = null, msgs = [], saidas = new Map(), urls = new Map(), filtro = 'tudo', temMais = false;
 const LOTE = 80;
+// 07/12/2026: aparelho pareado com o servidor do PC (login-unico.js) lê o banco local da ponte do WhatsApp pelo
+// servidor (/api/zap/*, túnel ou ponte da Vercel), sem Supabase. Novidades por long-poll curto; fotos e áudios
+// vêm do PC sob demanda. Sem pareamento, tudo segue pelo Supabase como antes.
+const LU = window.LoginUnico;
+let porPc = false, rowidPc = -1, tPintar = 0;
+const baixando = new Set();
+const pcMsgs = (jid, pular) => LU.pedir(`/api/zap/msgs?jid=${encodeURIComponent(jid)}&pular=${pular}&limite=${LOTE}`).then(r => r.msgs || []);
+const pintarDepois = () => { clearTimeout(tPintar); tPintar = setTimeout(() => pintarMsgs(false), 150); };
+async function baixarPc(caminhos) {   // até 3 downloads ao mesmo tempo; cada um vira URL local (blob)
+  const fila = caminhos.filter(c => !baixando.has(c));
+  fila.forEach(c => baixando.add(c));
+  const um = async () => {
+    for (let c; (c = fila.shift());) {
+      const [chat, id, tipo] = c.slice(3).split('|');
+      try {
+        const r = await LU.pedir(`/api/zap/midia?c=${encodeURIComponent(chat)}&id=${encodeURIComponent(id)}&tipo=${tipo}`, { resposta: 'blob', timeout: 90000 });
+        if (r.blob) { urls.set(c, URL.createObjectURL(r.blob)); pintarDepois(); }
+      } catch (_) { } finally { baixando.delete(c); }
+    }
+  };
+  await Promise.all([um(), um(), um()]);
+}
+async function vigiarPc() {   // novidades: o servidor segura até 8 s e responde assim que chega mensagem
+  for (;;) {
+    if (document.hidden) { await new Promise(ok => document.addEventListener('visibilitychange', ok, { once: true })); continue; }
+    try {
+      const r = await LU.pedir(`/api/zap/novas?rowid=${rowidPc}&espera=8`, { timeout: 20000 });
+      rowidPc = Number(r.rowid);
+      for (const c of r.chats || []) { const i = chats.findIndex(x => x.jid === c.jid); if (i >= 0) chats[i] = { ...chats[i], ...c }; else chats.unshift(c); }
+      if ((r.chats || []).length) { pintarChats(); status(); }
+      const meus = (r.msgs || []).filter(x => x.chat_jid === atual);
+      if (meus.length) {
+        for (const x of meus) {
+          if (!msgs.some(y => y.id === x.id)) msgs.push(x);
+          if (x.de_mim) for (const [k, sd] of saidas) if ((sd.texto || '').trim() === (x.texto || '').trim()) saidas.delete(k);
+        }
+        msgs.sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+        assinar(meus); pintarMsgs(false);
+      }
+    } catch (e) {
+      if (e.status === 401 || e.status === 403) { el('status').innerHTML = `<span class="dot"></span>${esc(e.message)}`; return; }
+      await new Promise(ok => setTimeout(ok, 5000));
+    }
+  }
+}
 const CORES = ['#00a884', '#53bdeb', '#ff7aa2', '#ffbc38', '#a5b337', '#e26ab6', '#7f66ff', '#06cf9c', '#ff8c5a', '#5ba2f2'];
 const corDe = s => { let h = 0; for (const ch of String(s || '')) h = (h * 31 + ch.codePointAt(0)) >>> 0; return CORES[h % CORES.length]; };
 const fotoDe = c => c && c.avatar && urls.get(c.avatar);
@@ -33,6 +78,15 @@ async function assinarAvatares(lista) {   // 30/11/2026: fotos de perfil (bucket
 }
 
 async function iniciar() {
+  porPc = !!(LU && LU.pareado());
+  if (porPc) {
+    await carregarChats();
+    status(); setInterval(status, 30000);
+    vigiarPc();
+    const alvoPc = decodeURIComponent((location.hash.match(/chat=([^&]+)/) || [])[1] || '');
+    if (alvoPc) abrir(alvoPc, false);
+    return;
+  }
   const conf = cfg.url ? cfg : (window.getSupabaseAgendaConfig ? window.getSupabaseAgendaConfig() : {});
   const url = conf.url || 'https://uabpevnjfcwidbjscowq.supabase.co';
   const key = conf.publishableKey || 'sb_publishable_SHH7EV0MT5grOTdCFM-V-w_FqPrtzPh';
@@ -54,6 +108,12 @@ async function iniciar() {
 }
 
 async function status() {
+  if (porPc) {
+    const s = await LU.pedir('/api/zap/status').catch(e => ({ erro: e.message }));
+    el('status').innerHTML = s.ponte ? '<span class="dot on"></span>PC online · tempo real'
+      : `<span class="dot"></span>${s.erro ? esc(s.erro) : 'WhatsApp do PC desligado'} · tente mais tarde`;
+    return;
+  }
   const { data } = await sb.from('whatsapp_status').select('visto').maybeSingle();
   const min = data ? (Date.now() - new Date(data.visto)) / 6e4 : Infinity;
   el('status').innerHTML = min < 2 ? '<span class="dot on"></span>PC online · tempo real'
@@ -61,6 +121,12 @@ async function status() {
 }
 
 async function carregarChats() {
+  if (porPc) {
+    try { const r = await LU.pedir('/api/zap/chats', { timeout: 30000 }); chats = r.chats || []; if (rowidPc < 0) rowidPc = Number(r.rowid); }
+    catch (e) { el('chats').innerHTML = `<div class="vazio">Erro ao carregar: ${esc(e.message)}</div>`; return; }
+    pintarChats();
+    return;
+  }
   const { data, error } = await sb.from('whatsapp_chats').select('*').order('ultima_ts', { ascending: false });
   if (error) { el('chats').innerHTML = `<div class="vazio">Erro ao carregar: ${esc(error.message)}</div>`; return; }
   chats = data || [];
@@ -97,7 +163,7 @@ async function abrir(jid, mexerHash = true) {
   if (mexerHash) history.pushState(null, '', '#chat=' + encodeURIComponent(jid));
   pintarChats();
   el('msgs').innerHTML = '<div class="vazio">Carregando…</div>';
-  const [{ data: m }, { data: s }] = await Promise.all([
+  const [{ data: m }, { data: s }] = porPc ? [{ data: await pcMsgs(jid, 0).catch(() => []) }, { data: [...saidas.values()] }] : await Promise.all([
     sb.from('whatsapp_mensagens').select('*').eq('chat_jid', jid).order('ts', { ascending: false }).limit(LOTE),
     sb.from('whatsapp_saida').select('*').eq('chat_jid', jid).neq('status', 'enviado').order('criado', { ascending: true }),
   ]);
@@ -112,6 +178,7 @@ async function abrir(jid, mexerHash = true) {
 async function assinar(lista) {   // URLs assinadas (1 h) das fotos e áudios ainda sem URL
   const faltam = [...new Set(lista.filter(x => x.midia_caminho && !urls.has(x.midia_caminho)).map(x => x.midia_caminho))];
   if (!faltam.length) return;
+  if (porPc) { baixarPc(faltam); return; }   // em segundo plano: a mensagem aparece e a mídia entra quando chegar
   const { data } = await sb.storage.from('whatsapp-midia').createSignedUrls(faltam, 3600);
   (data || []).forEach(d => { if (d.signedUrl) urls.set(d.path, d.signedUrl); });
 }
@@ -131,9 +198,10 @@ function corpo(x) {
 async function anteriores() {   // mais 80 mensagens antes da primeira carregada
   if (!atual || !msgs.length) return;
   const jid = atual, box = el('msgs'), alt = box.scrollHeight;
-  const { data } = await sb.from('whatsapp_mensagens').select('*').eq('chat_jid', jid).lt('ts', msgs[0].ts).order('ts', { ascending: false }).limit(LOTE);
+  const { data } = porPc ? { data: await pcMsgs(jid, msgs.length).catch(() => []) }
+    : await sb.from('whatsapp_mensagens').select('*').eq('chat_jid', jid).lt('ts', msgs[0].ts).order('ts', { ascending: false }).limit(LOTE);
   if (atual !== jid) return;
-  const velhas = (data || []).reverse();
+  const velhas = (data || []).reverse().filter(x => !msgs.some(y => y.id === x.id));
   temMais = velhas.length === LOTE;
   msgs = velhas.concat(msgs);
   await assinar(velhas);
@@ -241,6 +309,16 @@ el('form').addEventListener('submit', async e => {
   const texto = txt.value.trim();
   if (!texto || !atual) return;
   el('enviar').disabled = true;
+  if (porPc) {   // o servidor manda direto pela ponte do WhatsApp; a mensagem real chega pelo long-poll
+    try { await LU.pedir('/api/zap/enviar', { method: 'POST', body: { jid: atual, texto }, timeout: 60000 }); }
+    catch (err) { el('enviar').disabled = false; alert('Não foi possível enviar: ' + err.message); return; }
+    el('enviar').disabled = false;
+    txt.value = ''; txt.style.height = 'auto';
+    const id = 'env-' + Date.now();
+    saidas.set(id, { id, chat_jid: atual, texto, status: 'enviando' });
+    pintarMsgs(true);
+    return;
+  }
   const { data, error } = await sb.from('whatsapp_saida').insert({ chat_jid: atual, texto }).select().single();
   el('enviar').disabled = false;
   if (error) { alert('Não foi possível enviar: ' + error.message); return; }
