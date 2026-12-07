@@ -1,4 +1,4 @@
-const CACHE = 'agenda-lagares-v368-cerebro-tokens-tv-pc';
+const CACHE = 'agenda-lagares-v346-simulador-real2025-dez-285';
 const EDIT_SCRIPT = '<script src="./edit-enhancement.js?v=4" defer><\/script>';
 const TREINO_SCRIPT = '<script src="./treino.js?v=15" defer><\/script>';
 const PAINEL_SCRIPT = '<script src="./painel.js?v=2" defer><\/script>';
