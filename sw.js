@@ -1,4 +1,4 @@
-const CACHE = 'agenda-lagares-v369-simulador-real2025-dez-285';
+const CACHE = 'agenda-lagares-v370-compartilhar-pc';
 const EDIT_SCRIPT = '<script src="./edit-enhancement.js?v=4" defer><\/script>';
 const TREINO_SCRIPT = '<script src="./treino.js?v=15" defer><\/script>';
 const PAINEL_SCRIPT = '<script src="./painel.js?v=2" defer><\/script>';
@@ -10,7 +10,7 @@ const SUPABASE_CONFIG_SCRIPT = '<script src="./supabase-project-config.js?v=1" d
 const SUPABASE_SCRIPT = '<script src="./supabase-shared-storage.js?v=17" defer><\/script>';
 const SUPABASE_LOGIN_SCRIPT = '<script src="./supabase-login-ui.js?v=5" defer><\/script>';
 const SIMPLE_ACCESS_SCRIPT = '<script src="./supabase-simple-access.js?v=6" defer><\/script>';
-const SHARING_SCRIPT = '<script src="./agenda-sharing.js?v=6" defer><\/script>';
+const SHARING_SCRIPT = '<script src="./agenda-sharing.js?v=7" defer><\/script>';
 const WEB_PUSH_SCRIPT = '<script src="./web-push.js?v=3" defer><\/script>';
 const VIEWMODE_SCRIPT = '<script src="./viewmode.js?v=2" defer><\/script>';
 const HEADER_CLEANUP_SCRIPT = '<script src="./header-cleanup.js?v=6" defer><\/script>';
@@ -26,7 +26,7 @@ const REG_FIN_SCRIPT = '<script src="./registros-financeiros.js?v=1" defer><\/sc
 const AUTH_GATE_SCRIPT = '<script src="./auth-gate.js?v=2" defer><\/script>';
 const SEQ_SCRIPT = '<script src="./sequencial.js?v=4" defer><\/script>';
 const PARCEIRO_SCRIPT = '<script src="./parceiro.js?v=3" defer><\/script>';
-const MESADA_SCRIPT = '<script src="./mesada-sync.js?v=2" defer><\/script>';
+const MESADA_SCRIPT = '<script src="./mesada-sync.js?v=3" defer><\/script>';
 const LEMBRETE_SCRIPT = '<script src="./lembrete-persistente.js?v=2" defer><\/script>';
 const LOCAL_SCRIPT = '<script src="./localizacao.js?v=4" defer><\/script>';
 const LOCAL_TAREFA_SCRIPT = '<script src="./local-tarefa.js?v=3" defer><\/script>';

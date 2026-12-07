@@ -37,6 +37,8 @@
   // Avisa o outro lado. Silencioso: se falhar, o espelhamento ainda acontece.
   async function notificarParceiro(texto, done) {
     try {
+      const sa = window.SupabaseAgenda;   // servidor do PC (07/12/2026): o PC manda o push ao parceiro
+      if (sa && sa.modoPc && sa.modoPc() && sa.pcFetch) { await sa.pcFetch('/api/parceiro/avisar', { method: 'POST', body: { text: String(texto || 'Mesada'), done: !!done, tag: 'mesada' } }); return; }
       const c = cfg();
       if (!c.url || !c.publishableKey) return;
       const sb = await getClient();

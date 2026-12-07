@@ -30,6 +30,10 @@
     clearTimeout(toast.timer);
     toast.timer = setTimeout(() => target.classList.remove('show'), 2600);
   };
+  // 07/12/2026: aparelho pareado com o servidor do PC compartilha e comenta pelo PC (/api/shares/*)
+  const sa = () => window.SupabaseAgenda;
+  const porPc = () => !!(sa() && sa().modoPc && sa().modoPc() && sa().pcFetch);
+  const pc = (caminho, body) => sa().pcFetch(caminho, body === undefined ? {} : { method: 'POST', body });
   const taskById = id => (readJson(TASK_KEY, []) || []).find(task => String(task.id) === String(id));
 
   function ensureStyles() {
@@ -86,6 +90,13 @@
     if (!task || !email) return;
     status.textContent = `Compartilhando com ${recipient.name}…`;
     try {
+      const corpo = { recipientEmail: email, taskId: String(task.id), task: { id: String(task.id), text: task.text, date: task.date, time: task.time || '', tag: task.tag || 'outros', done: Boolean(task.done) } };
+      if (porPc()) {
+        await pc('/api/shares/compartilhar', corpo);
+        document.getElementById('agendaShareDialog').close();
+        toast(`Tarefa compartilhada com ${recipient.name}.`);
+        return;
+      }
       const sb = await getClient();
       const { data: sessionData, error: sessionError } = await sb.auth.getSession();
       if (sessionError || !sessionData.session) throw new Error('Entre novamente na Agenda para compartilhar.');
@@ -110,18 +121,24 @@
     list.innerHTML = '<p class="share-empty">Carregando…</p>';
     if (!dialog.open) dialog.showModal();
     try {
+      let userId, shares, comments = [];
+      if (porPc()) {
+        const r = await pc('/api/shares');
+        userId = r.user_id; shares = r.shares || []; comments = r.comments || [];
+      } else {
       const sb = await getClient();
       const { data: userData, error: userError } = await sb.auth.getUser();
       if (userError || !userData.user) throw new Error('Entre novamente na Agenda para ver compartilhamentos.');
-      const userId = userData.user.id;
-      const { data: shares, error: sharesError } = await sb.from('agenda_task_shares').select('id,owner_user_id,recipient_user_id,task_id,task_payload,updated_at').order('updated_at', { ascending: false });
+      userId = userData.user.id;
+      const { data: rows, error: sharesError } = await sb.from('agenda_task_shares').select('id,owner_user_id,recipient_user_id,task_id,task_payload,updated_at').order('updated_at', { ascending: false });
       if (sharesError) throw sharesError;
+      shares = rows;
       const ids = (shares || []).map(item => item.id);
-      let comments = [];
       if (ids.length) {
         const result = await sb.from('agenda_task_comments').select('id,share_id,author_user_id,body,created_at').in('share_id', ids).order('created_at', { ascending: true });
         if (result.error) throw result.error;
         comments = result.data || [];
+      }
       }
       if (!(shares || []).length) { list.innerHTML = '<p class="share-empty">Nenhuma tarefa compartilhada ainda.</p>'; return; }
       const byShare = comments.reduce((all, comment) => { (all[comment.share_id] ||= []).push(comment); return all; }, {});
@@ -143,6 +160,7 @@
     const body = input.value.trim();
     if (!body) return;
     try {
+      if (porPc()) { await pc('/api/shares/comentar', { share_id: form.dataset.shareId, body }); await openShared(); return; }
       const sb = await getClient();
       const { data: userData, error: userError } = await sb.auth.getUser();
       if (userError || !userData.user) throw new Error('Entre novamente na Agenda para comentar.');
@@ -214,6 +232,11 @@
     if (syncingShares || !window.AgendaAPI) return;
     syncingShares = true;
     try {
+      let shares;
+      if (porPc()) {
+        const r = await pc('/api/shares');
+        myUserId = r.user_id; shares = r.shares || [];
+      } else {
       const config = cfg();
       if (!config.url || !config.publishableKey) return;
       const sb = await getClient();
@@ -222,9 +245,11 @@
       const { data: userData, error: userError } = await sb.auth.getUser();
       if (userError || !userData?.user) return;
       myUserId = userData.user.id;
-      const { data: shares, error } = await sb.from('agenda_task_shares')
+      const { data: rows, error } = await sb.from('agenda_task_shares')
         .select('id,owner_user_id,recipient_user_id,task_id,task_payload');
-      if (error || !shares) return;
+      if (error || !rows) return;
+      shares = rows;
+      }
       shares.forEach(share => {
         const payload = share.task_payload || {};
         if (share.recipient_user_id === myUserId) {
@@ -245,6 +270,7 @@
   // mapa outgoing (enviadas).
   async function pushCompletion(shareId, done) {
     try {
+      if (porPc()) { await pc('/api/shares/concluir', { shareId: String(shareId), done: !!done }); return; }
       const config = cfg();
       if (!config.url || !config.publishableKey) return;
       const sb = await getClient();
