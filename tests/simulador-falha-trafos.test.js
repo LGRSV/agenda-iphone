@@ -39,12 +39,12 @@ assert.ok(zero.taxa.every(t => t === 0)); ok('sem falhas, taxa zero');
 
 // ---- aba 2026
 const c = calcular2026(PADRAO);
-assert.strictEqual(PADRAO.real25[8], 121); ok('set/2025 = 121');
-assert.strictEqual(c.tot25, 2204); assert.strictEqual(c.tot26, 2235); assert.strictEqual(c.parqueFim, 93452); ok('2026: totais 2.204 / 2.235 / parque 93.452');
-perto(c.taxa[0] * 100, 2.5127, 5e-5, 'jan'); perto(c.taxa[8] * 100, 2.5019, 5e-5, 'set'); perto(c.taxa[11] * 100, 2.3916, 5e-5, 'dez'); ok('2026: jan 2,5127%, set 2,5019% e dez 2,3916% (calculo independente em Python)');
+assert.strictEqual(PADRAO.real25[8], 124); ok('set/2025 = 124');
+assert.strictEqual(c.tot25, 2222); assert.strictEqual(c.tot26, 2235); assert.strictEqual(c.parqueFim, 93452); ok('2026: totais 2.222 / 2.235 / parque 93.452');
+perto(c.taxa[0] * 100, 2.5324, 5e-5, 'jan'); perto(c.taxa[8] * 100, 2.4858, 5e-5, 'set'); perto(c.taxa[11] * 100, 2.3916, 5e-5, 'dez'); ok('2026: jan 2,5324%, set 2,4858% e dez 2,3916% (calculo independente em Python)');
 perto(c.taxaAno, 2235 / 93452, 1e-12, 'taxa ano 2026'); ok('2026: dez = total do ano ÷ parque de dezembro');
 assert.deepStrictEqual(Array.from(TAXA26_META), [2.55,2.53,2.51,2.49,2.48,2.47,2.45,2.45,2.40,2.39,2.37,2.37]); ok('2026: meta = 2,55 2,53 2,51 2,49 2,48 2,47 2,45 2,45 2,40 2,39 2,37 2,37');
-const DIF = [-0.0373,0.0610,0.0648,0.0291,0.0010,0.0206,0.0519,0.0643,0.1019,0.0973,0.0802,0.0216]; // calculado à parte em Python
+const DIF = [-0.0176,0.0697,0.0789,0.0433,0.0097,0.0195,0.0465,0.0514,0.0858,0.0876,0.0802,0.0216]; // calculado à parte em Python
 c.taxa.forEach((t, i) => perto(t * 100 - TAXA26_META[i], DIF[i], 5e-5, `dif meta mês ${i}`)); ok('2026: diferença para a meta mês a mês confere com cálculo independente');
 assert.strictEqual(c.taxa.filter((t, i) => t * 100 > TAXA26_META[i]).length, 11); ok('2026: taxa acima da meta em 11 dos 12 meses (só jan está abaixo)');
 
