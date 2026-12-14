@@ -41,20 +41,27 @@ async function baixarPc(caminhos) {   // até 3 downloads ao mesmo tempo; cada u
   };
   await Promise.all([um(), um(), um()]);
 }
+// some com a bolha "enviando" quando a mensagem real chega (em qualquer conversa, não só na aberta)
+function confirmar(lista) {
+  for (const x of lista) if (x.de_mim) for (const [k, s] of saidas)
+    if (s.chat_jid === x.chat_jid && s.texto.trim() === (x.texto || '').trim() && new Date(x.ts) > s.criado - 60000) { saidas.delete(k); break; }
+}
 async function vigiarPc() {   // novidades: o servidor segura até 8 s e responde assim que chega mensagem
   for (;;) {
     if (document.hidden) { await new Promise(ok => document.addEventListener('visibilitychange', ok, { once: true })); continue; }
     try {
+      if (rowidPc < 0) {   // a lista não carregou na abertura (PC fora do ar): tenta de novo até voltar
+        const c = await LU.pedir('/api/zap/chats', { timeout: 30000 });
+        chats = c.chats || []; rowidPc = Number(c.rowid); pintarChats(); status();
+      }
       const r = await LU.pedir(`/api/zap/novas?rowid=${rowidPc}&espera=8`, { timeout: 20000 });
       rowidPc = Number(r.rowid);
       for (const c of r.chats || []) { const i = chats.findIndex(x => x.jid === c.jid); if (i >= 0) chats[i] = { ...chats[i], ...c }; else chats.unshift(c); }
       if ((r.chats || []).length) { pintarChats(); status(); }
+      confirmar(r.msgs || []);
       const meus = (r.msgs || []).filter(x => x.chat_jid === atual);
       if (meus.length) {
-        for (const x of meus) {
-          if (!msgs.some(y => y.id === x.id)) msgs.push(x);
-          if (x.de_mim) for (const [k, sd] of saidas) if ((sd.texto || '').trim() === (x.texto || '').trim()) saidas.delete(k);
-        }
+        for (const x of meus) if (!msgs.some(y => y.id === x.id)) msgs.push(x);
         msgs.sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
         assinar(meus); pintarMsgs(false);
       }
@@ -171,6 +178,7 @@ async function abrir(jid, mexerHash = true) {
   msgs = (m || []).reverse();
   temMais = (m || []).length === LOTE;
   saidas = new Map((s || []).map(x => [x.id, x]));
+  if (porPc) confirmar(msgs);
   await assinar(msgs);
   pintarMsgs(true);
 }
@@ -198,11 +206,11 @@ function corpo(x) {
 async function anteriores() {   // mais 80 mensagens antes da primeira carregada
   if (!atual || !msgs.length) return;
   const jid = atual, box = el('msgs'), alt = box.scrollHeight;
-  const { data } = porPc ? { data: await pcMsgs(jid, msgs.length).catch(() => []) }
+  const { data } = porPc ? { data: await pcMsgs(jid, msgs.length).catch(() => null) }
     : await sb.from('whatsapp_mensagens').select('*').eq('chat_jid', jid).lt('ts', msgs[0].ts).order('ts', { ascending: false }).limit(LOTE);
-  if (atual !== jid) return;
-  const velhas = (data || []).reverse().filter(x => !msgs.some(y => y.id === x.id));
-  temMais = velhas.length === LOTE;
+  if (atual !== jid || !data) return;   // sem rede: o botão continua ali para tentar de novo
+  const velhas = data.reverse().filter(x => !msgs.some(y => y.id === x.id));
+  temMais = data.length === LOTE;
   msgs = velhas.concat(msgs);
   await assinar(velhas);
   pintarMsgs(false);
@@ -310,13 +318,18 @@ el('form').addEventListener('submit', async e => {
   if (!texto || !atual) return;
   el('enviar').disabled = true;
   if (porPc) {   // o servidor manda direto pela ponte do WhatsApp; a mensagem real chega pelo long-poll
-    try { await LU.pedir('/api/zap/enviar', { method: 'POST', body: { jid: atual, texto }, timeout: 60000 }); }
-    catch (err) { el('enviar').disabled = false; alert('Não foi possível enviar: ' + err.message); return; }
-    el('enviar').disabled = false;
-    txt.value = ''; txt.style.height = 'auto';
-    const id = 'env-' + Date.now();
-    saidas.set(id, { id, chat_jid: atual, texto, status: 'enviando' });
+    // a bolha entra antes do envio: se a mensagem real chegar antes da resposta, ela já sai
+    const jid = atual, id = 'env-' + Date.now();
+    saidas.set(id, { id, chat_jid: jid, texto, status: 'enviando', criado: Date.now() });
+    txt.value = ''; txt.style.height = 'auto'; el('enviar').classList.remove('pronto');
     pintarMsgs(true);
+    try { await LU.pedir('/api/zap/enviar', { method: 'POST', body: { jid, texto }, timeout: 60000 }); }
+    catch (err) {
+      saidas.delete(id); pintarMsgs(false);
+      if (atual === jid && !txt.value) { txt.value = texto; el('enviar').classList.add('pronto'); }
+      alert('Não foi possível enviar: ' + err.message);
+    }
+    el('enviar').disabled = false;
     return;
   }
   const { data, error } = await sb.from('whatsapp_saida').insert({ chat_jid: atual, texto }).select().single();
