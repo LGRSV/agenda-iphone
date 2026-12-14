@@ -152,7 +152,7 @@ const caso = async (nome, fn) => { await fn(); ok++; console.log('ok -', nome); 
     const idx = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     assert.ok(idx.includes('function pcDono()') && idx.includes('i==="argosMenuLink"&&pcDono()'));
     const sw = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
-    assert.ok(/agenda-lagares-v36[2-9]/.test(sw.split('\n')[0]));
+    assert.ok(Number((sw.split('\n')[0].match(/agenda-lagares-v(\d+)/) || [])[1]) >= 362);
   });
 
   console.log(`\n${ok} casos ok`);
