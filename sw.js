@@ -74,7 +74,7 @@ self.addEventListener('fetch', event => {
       // simulador-falha-trafos.html é uma página independente (sem login nem scripts da agenda)
       const isSimuladorTrafos = new URL(request.url).pathname.endsWith('/simulador-falha-trafos.html');
       // aprovar.html (aprovações do Claude) carrega só o que precisa
-      const isAprovar = new URL(request.url).pathname.endsWith('/aprovar.html') || new URL(request.url).pathname.endsWith('/tokens.html') || new URL(request.url).pathname.endsWith('/pc.html') || new URL(request.url).pathname.endsWith('/compartilhar.html') || new URL(request.url).pathname.endsWith('/tv.html') || new URL(request.url).pathname.endsWith('/cinema.html');
+      const isAprovar = new URL(request.url).pathname.endsWith('/aprovar.html') || new URL(request.url).pathname.endsWith('/tokens.html') || new URL(request.url).pathname.endsWith('/pc.html') || new URL(request.url).pathname.endsWith('/compartilhar.html') || new URL(request.url).pathname.endsWith('/tv.html') || new URL(request.url).pathname.endsWith('/spotify.html') || new URL(request.url).pathname.endsWith('/cinema.html');
       const isAuxPage = isAprovar || isSimuladorTrafos || isMapa || isCerebro || isRotas || isFinance || isGame || isTraining || isInvest || isCarteira || isTreinoAna || isImportar || isEquip || isMarket;
       // A agenda principal tem links para financeiro.html e gamificacao.html no menu,
       // então o teste por conteúdo acima a confundia com uma página auxiliar e o

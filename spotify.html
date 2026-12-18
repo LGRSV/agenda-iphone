@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d10">
+  <meta name="app-page" content="spotify.html">
+  <title>Spotify</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0b0d10;--card:#161a20;--line:#252b33;--text:#eef1f4;--muted:#8d99a6;--acc:#1ed760}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--text);font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
+      padding:calc(env(safe-area-inset-top) + 10px) 14px calc(env(safe-area-inset-bottom) + 24px);max-width:640px;margin-inline:auto}
+    header{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+    header a{color:var(--muted);text-decoration:none;font-size:26px;line-height:1;padding:4px 8px}
+    h1{font-size:20px;margin:0;font-weight:600}
+    .sub{color:var(--muted);font-size:12.5px;margin:2px 0 0}
+    button{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:999px;padding:8px 14px;font-size:14px;cursor:pointer}
+    button.on{background:var(--acc);border-color:var(--acc);color:#000;font-weight:600}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+    .agora{display:flex;gap:12px;align-items:center}
+    .agora img{width:84px;height:84px;border-radius:10px;object-fit:cover;background:#0f1216;flex:none}
+    .agora .t{min-width:0}.agora b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .agora small{color:var(--muted)}
+    .ctl{display:flex;justify-content:center;gap:14px;margin:12px 0 4px}
+    .ctl button{width:48px;height:48px;padding:0;font-size:18px}
+    .ctl #bPlay{width:58px;height:58px;font-size:22px}
+    input[type=range]{width:100%;accent-color:var(--acc)}
+    .vol{display:flex;gap:10px;align-items:center;color:var(--muted)}
+    .prog{height:3px;background:var(--line);border-radius:2px;margin-top:10px}.prog i{display:block;height:100%;background:var(--acc);width:0;border-radius:2px}
+    h2{font-size:15px;margin:0 0 8px;font-weight:600}
+    .item{display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line);cursor:pointer}
+    .item:first-of-type{border-top:0}
+    .item img{width:44px;height:44px;border-radius:6px;object-fit:cover;background:#0f1216;flex:none}
+    .item div{min-width:0;flex:1}.item div b,.item div small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .item small{color:var(--muted);font-size:12px}
+    .item.ativo b{color:var(--acc)}
+    input[type=search]{width:100%;background:#0f1216;border:1px solid var(--line);color:var(--text);border-radius:10px;padding:10px 12px;font-size:15px;margin-bottom:8px}
+    .nota{color:var(--muted);font-size:12px;line-height:1.5}
+    .erro{color:#ff8f86;font-size:13px;min-height:1em}
+    #telaLogin{text-align:center;padding:30px 10px}
+    [hidden]{display:none!important}
+  </style>
+  <script>(function(){try{var pc=JSON.parse(localStorage.getItem('agenda_pc_servidor_v1')||'null');if(pc&&pc.token)return;}catch(_){}try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||!/^sb-.*-auth-token$/.test(k))continue;var r=JSON.parse(localStorage.getItem(k)||'null'),s=r&&(r.currentSession||r.session||r);if(s&&(s.refresh_token||s.access_token))return;}}catch(_){}location.replace('./?locked=1');})();</script><script src="./login-unico.js?v=1"></script>
+</head>
+<body>
+  <header>
+    <a href="./" aria-label="Voltar para a agenda">&lsaquo;</a>
+    <div style="flex:1"><h1>Spotify</h1><p class="sub" id="estado">Carregando…</p></div>
+    <button id="bSair" hidden>Sair</button>
+  </header>
+
+  <div id="telaLogin" hidden>
+    <p>Entre com sua conta Spotify (Premium) para controlar a música por aqui.</p>
+    <button id="bEntrar" class="on">Entrar com Spotify</button>
+    <p class="erro" id="erroLogin"></p>
+    <p class="nota" id="notaCfg"></p>
+  </div>
+
+  <div id="telaApp" hidden>
+    <div class="card">
+      <div class="agora"><img id="capa" alt=""><div class="t"><b id="tit">Nada tocando</b><small id="art"></small><br><small id="disp"></small></div></div>
+      <div class="prog"><i id="barra"></i></div>
+      <div class="ctl"><button id="bPrev" aria-label="Anterior">&#9198;</button><button id="bPlay" class="on" aria-label="Tocar ou pausar">&#9654;</button><button id="bNext" aria-label="Próxima">&#9197;</button></div>
+      <div class="vol">&#128265;<input id="vol" type="range" min="0" max="100" value="50" aria-label="Volume"></div>
+      <p class="erro" id="erro"></p>
+    </div>
+
+    <div class="card">
+      <h2>Dispositivos</h2>
+      <div id="devs"></div>
+      <p class="nota" id="notaSdk"></p>
+    </div>
+
+    <div class="card">
+      <h2>Buscar</h2>
+      <input id="q" type="search" placeholder="Música, artista ou playlist" autocomplete="off">
+      <div id="res"></div>
+    </div>
+
+    <div class="card">
+      <h2>Suas playlists</h2>
+      <div id="pls"></div>
+    </div>
+  </div>
+  <script src="./spotify.js?v=1"></script>
+</body>
+</html>
