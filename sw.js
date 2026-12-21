@@ -1,4 +1,4 @@
-const CACHE = 'agenda-lagares-v376-reembolsos-refat';
+const CACHE = 'agenda-lagares-v377-pagina-offline';
 const EDIT_SCRIPT = '<script src="./edit-enhancement.js?v=4" defer><\/script>';
 const TREINO_SCRIPT = '<script src="./treino.js?v=15" defer><\/script>';
 const PAINEL_SCRIPT = '<script src="./painel.js?v=2" defer><\/script>';
@@ -52,7 +52,16 @@ self.addEventListener('fetch', event => {
 
   if (request.mode === 'navigate') {
     event.respondWith((async () => {
-      const response = await fetch(request, { cache: 'no-store' });
+      // sem rede: usa a última cópia da página (guardada na última vez que abriu online)
+      const paginas = await caches.open(CACHE);
+      let response;
+      try {
+        response = await fetch(request, { cache: 'no-store' });
+        if (response.ok && (response.headers.get('content-type') || '').includes('text/html')) paginas.put(request, response.clone()).catch(() => {});
+      } catch (erro) {
+        response = await paginas.match(request);
+        if (!response) throw erro;
+      }
       const contentType = response.headers.get('content-type') || '';
       if (!response.ok || !contentType.includes('text/html')) return response;
       let html = await response.text();
