@@ -104,7 +104,7 @@
     return '<div class="pn-top"><p>Maquininha' + (v.quem ? ' · ' + esc(v.quem) : '') + '</p><h3>' + esc(cliente(v)) + '</h3><div class="pn-pills"><span class="pn-pill"><i class="pn-d d-' + s + '"></i>' + (ST_F[s] || esc(v.status)) + '</span></div></div>' +
       '<div class="pn-big' + (v.status === 'recuperavel' ? ' ok' : v.status === 'perdida' ? ' off' : '') + '">' + brl(v.taxa_valor) + '</div>' +
       sec('VENDA', [['Data', dataBR(v.data_venda), 'n'], ['Valor', brl(v.valor_venda), 'n'], ['Parcelas', (v.parcelas || 1) + 'x', 'n'], ['Taxa', pct(v.taxa_pct), 'n'], ['Taxa R$', brl(v.taxa_valor), 'n']]) +
-      sec('ESTORNO', [['Prazo', prazoTxt], ['Status', ST_F[s] || esc(v.status)], v.conta && ['Conta', esc(v.conta)], v.fonte && ['Fonte', esc(v.fonte)]]) +
+      sec('ESTORNO', [['Prazo', prazoTxt], ['Status', ST_F[s] || esc(v.status)], v.conta && ['Conta', esc(v.conta)]]) +
       notaHtml(v.id);
   }
 
