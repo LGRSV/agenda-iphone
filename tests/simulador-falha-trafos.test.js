@@ -9,7 +9,7 @@ const html = fs.readFileSync(__dirname + '/../simulador-falha-trafos.html', 'utf
 const codigo = html.match(/<script id="logica">([\s\S]*?)<\/script>/)[1];
 const ctx = { module: { exports: {} } };
 vm.runInNewContext(codigo, ctx);
-const { calcular, calcular2026, ajustarParque, PADRAO, TAXA26_META, faixa26 } = ctx.module.exports;
+const { calcular, calcular2026, ajustarParque, PADRAO, TAXA26_META, faixa26, FAIXAS26_PLEITO } = ctx.module.exports;
 let passo = 0; const ok = msg => console.log(`${++passo} ok: ${msg}`);
 const perto = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a} vs ${b}`);
 
@@ -93,3 +93,9 @@ const orig = Array.from(PADRAO.inst); ajustarParque(PADRAO.parque[11], orig, 3, 
 assert.deepStrictEqual([2.25, 2.37, 2.49, 2.50, 2.20, 2.39, 2.495, 2.256].map(faixa26), ['otimo', 'alvo', 'minimo', 'abaixo', 'otimo', 'minimo', 'abaixo', 'alvo']);
 ok('fechamento 2026: faixas nos limites (2,25 ótimo; 2,37 alvo; 2,49 mínimo; acima disso abaixo do mínimo)');
 const dez26 = calcular2026(PADRAO).taxa[11]; assert.strictEqual(faixa26(Math.round(dez26 * 10000) / 100), 'minimo'); ok('fechamento 2026: dezembro com os dados atuais (2,39%) fica na faixa Mínimo');
+// ---- metas da solicitação de pleito (Mínimo 2,51 · Alvo 2,39 · Ótimo 2,27), mesma leitura
+assert.deepStrictEqual(JSON.parse(JSON.stringify(FAIXAS26_PLEITO)), { otimo: 2.27, alvo: 2.39, minimo: 2.51 });
+assert.deepStrictEqual([2.27, 2.39, 2.51, 2.52, 2.20, 2.263, 2.387].map(x => faixa26(x, FAIXAS26_PLEITO)), ['otimo', 'alvo', 'minimo', 'abaixo', 'otimo', 'otimo', 'alvo']);
+ok('pleito: faixas nos limites (2,27 ótimo; 2,39 alvo; 2,51 mínimo; acima disso abaixo)');
+assert.strictEqual(faixa26(Math.round(dez26 * 10000) / 100, FAIXAS26_PLEITO), 'alvo'); ok('pleito: dezembro com os dados atuais (2,39%) fica na faixa Alvo');
+assert.strictEqual(faixa26(2.39), 'minimo'); ok('sem o 2º argumento continua valendo as metas do fechamento');
