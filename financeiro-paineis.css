@@ -1,0 +1,89 @@
+/* Reembolsos e Refaturamentos (painéis do Financeiro). Base copiada do financeiro.html,
+   só vale em body.pn; as cores finais vêm do financeiro-argos.css (carregado depois). */
+body.pn{margin:0;background:#17181c;color:#f7f8fb;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.pn *{box-sizing:border-box}
+.pn{--serif:ui-serif,Georgia,"Times New Roman",serif;--ease-out:cubic-bezier(.22,.61,.36,1);--pn-bg:var(--ar-bg,#17181c);--pn-paper:var(--ar-paper,#202228);--pn-paper2:var(--ar-paper2,#22242a);--pn-line:var(--ar-line,#3b404a);--pn-fg:var(--ar-fg,#f7f8fb);--pn-muted:var(--ar-muted,#a6acb8)}
+body.pn::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top,0px);z-index:60;background:#17181c}
+.pn .app{max-width:760px;margin:auto;padding:calc(18px + env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom))}
+.pn .head{display:flex;gap:13px;align-items:center}
+.pn .back{width:44px;height:44px;display:grid;place-items:center;text-decoration:none;border:1px solid #3b404a;background:#202228;color:#f7f8fb;border-radius:13px}
+.pn .back svg{width:22px}
+.pn .ey{margin:0;color:#ff7f91;font-size:11px;font-weight:800;letter-spacing:.12em}
+.pn .head h1{margin:4px 0;font-size:27px;font-family:var(--serif);letter-spacing:-.02em}
+.pn .muted{margin:0;color:#a6acb8;font-size:13px}
+.pn h2{font-size:11px;letter-spacing:.08em;color:#a6acb8;margin:22px 0 8px}
+.pn .bar,.pn .cards,.pn .list{border:1px solid #3b404a;border-radius:18px;background:#202228}
+.pn .bar{padding:16px;margin-top:20px}
+.pn .bar b{display:block;font-family:var(--serif);letter-spacing:-.02em;color:#78d88b;font-size:34px;font-weight:700;margin-top:6px;font-variant-numeric:tabular-nums}
+.pn .cards{display:grid;grid-template-columns:repeat(3,1fr);overflow:hidden;margin-top:10px}
+.pn .card{padding:13px 12px;background:#202228;min-width:0}
+.pn .card b{display:block;font-size:16px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.pn .card span{display:flex;align-items:center;gap:6px;color:#a6acb8;font-size:11px;font-weight:700;margin-top:5px}
+.pn .empty{padding:25px;text-align:center;color:#a6acb8}
+.pn button{font:inherit}
+
+/* lista resumida */
+.pn-gh{display:flex;justify-content:space-between;align-items:baseline}
+.pn-gh em{font-style:normal;font-variant-numeric:tabular-nums;letter-spacing:0}
+.pn .list{overflow:hidden}
+.pn-it{display:grid;grid-template-columns:10px 1fr auto;gap:12px;align-items:center;width:100%;min-height:54px;padding:10px 14px;border:0;border-bottom:1px solid var(--pn-line);background:transparent;color:var(--pn-fg);text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .15s}
+.pn-it:last-child{border-bottom:0}
+.pn-it:active{background:var(--pn-paper2)}
+@media(hover:hover){.pn-it:hover{background:var(--pn-paper2)}}
+.pn-it b{display:block;font-size:14px;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pn-it small{display:block;margin-top:2px;color:var(--pn-muted);font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pn-it .v{font-weight:800;font-size:14px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pn-it .v small{text-align:right}
+.pn-it>span{min-width:0}
+
+/* bolinhas de status */
+.pn-d{width:8px;height:8px;border-radius:50%;flex:0 0 auto;background:#6b7280}
+.d-aberto,.d-urgente{background:#ff7f91}
+.d-aguardando,.d-recuperavel{background:#ffb74d}
+.d-concluido,.d-recuperada,.d-devolvida{background:#78d88b}
+.d-negado,.d-perdida{background:#6b7280}
+
+/* bottom sheet */
+.pn-scrim{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.6);opacity:0;pointer-events:none;transition:opacity .28s var(--ease-out)}
+.pn-scrim.on{opacity:1;pointer-events:auto}
+.pn-sheet{position:fixed;left:0;right:0;bottom:0;z-index:81;max-width:760px;margin:0 auto;max-height:88vh;display:flex;flex-direction:column;background:var(--pn-paper);border:1px solid var(--pn-line);border-bottom:0;border-radius:22px 22px 0 0;box-shadow:0 -18px 44px rgba(0,0,0,.55);transform:translateY(105%);transition:transform .34s var(--ease-out);visibility:hidden}
+.pn-sheet.on{transform:none;visibility:visible}
+.pn-sheet.vai{visibility:visible}
+.pn-grab{flex:0 0 auto;display:grid;place-items:center;padding:10px 0 6px;touch-action:none;cursor:grab}
+.pn-grab i{width:38px;height:5px;border-radius:3px;background:var(--pn-line)}
+.pn-x{position:absolute;top:12px;right:12px;width:34px;height:34px;padding:0;border-radius:50%;display:grid;place-items:center;border:1px solid var(--pn-line);background:var(--pn-paper2);color:var(--pn-fg);cursor:pointer;z-index:2}
+.pn-x svg{width:16px;height:16px}
+.pn-body{overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:2px 18px calc(26px + env(safe-area-inset-bottom))}
+.pn-top{padding-right:44px;touch-action:none}
+.pn-top p{margin:0;color:var(--pn-muted);font-size:12px;font-weight:700}
+.pn-top h3{margin:4px 0 8px;font-family:var(--serif);font-size:23px;font-weight:700;letter-spacing:-.02em;line-height:1.15}
+.pn-pills{display:flex;flex-wrap:wrap;gap:6px}
+.pn-pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px solid var(--pn-line);background:var(--pn-paper2);font-size:11px;font-weight:800;color:var(--pn-fg)}
+.pn-big{margin:12px 0 2px;font-family:var(--serif);font-size:32px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.pn-big.ok{color:#78d88b}
+.pn-big.off{color:var(--pn-muted)}
+.pn-sheet h4{margin:20px 0 8px;font-size:11px;letter-spacing:.08em;color:var(--pn-muted);font-weight:800}
+
+/* tabelinha (rótulo | valor) */
+.pn-tb{border:1px solid var(--pn-line);border-radius:14px;overflow:hidden}
+.pn-tb>div{display:grid;grid-template-columns:minmax(88px,36%) 1fr;border-top:1px solid var(--pn-line)}
+.pn-tb>div:first-child{border-top:0}
+.pn-tb .k{padding:10px 12px;background:rgba(255,255,255,.025);border-right:1px solid var(--pn-line);color:var(--pn-muted);font-size:12px;font-weight:700;line-height:1.35;font-variant-numeric:tabular-nums}
+.pn-tb .v{padding:10px 12px;font-size:13px;font-weight:650;line-height:1.35;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.pn-tb .v.n{text-align:right}
+.pn-tb .v.m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;font-weight:600}
+
+/* anotação */
+.pn-nota{width:100%;min-height:84px;resize:vertical;padding:11px 12px;border-radius:14px;border:1px solid var(--pn-line);background:var(--pn-bg);color:var(--pn-fg);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;outline:0}
+.pn-nota:focus{border-color:#ff7f91}
+.pn-salvo{display:block;height:14px;margin-top:5px;text-align:right;color:var(--pn-muted);font-size:11px;font-weight:700}
+
+/* atalhos no financeiro.html */
+.pn-atalhos{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 0}
+.pn-atalho{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:50px;padding:9px 12px;border:1px solid var(--ar-line,#3b404a);border-radius:14px;background:var(--ar-paper,#202228);color:var(--ar-fg,#f7f8fb);text-decoration:none;-webkit-tap-highlight-color:transparent}
+.pn-atalho:active{transform:scale(.98)}
+.pn-atalho span{display:block;color:var(--ar-muted,#a6acb8);font-size:11px;font-weight:700}
+.pn-atalho b{display:block;margin-top:2px;font-size:14px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pn-atalho i{font-style:normal;color:var(--ar-muted,#a6acb8);font-size:18px}
+@media(max-width:360px){.pn .app{padding-left:12px;padding-right:12px}.pn .card b{font-size:14px}}
+@media(prefers-reduced-motion:reduce){.pn-sheet,.pn-scrim{transition-duration:.001ms!important}}

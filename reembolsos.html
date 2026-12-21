@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Reembolsos</title>
+<meta name="app-page" content="reembolsos.html">
+<link rel="stylesheet" href="./financeiro-paineis.css?v=1">
+<link rel="stylesheet" href="./financeiro-argos.css?v=1">
+</head>
+<body class="pn" data-painel="reemb"><script>(function(){try{var pc=JSON.parse(localStorage.getItem('agenda_pc_servidor_v1')||'null');if(pc&&pc.token)return;}catch(_){}try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k||!/^sb-.*-auth-token$/.test(k))continue;var r=JSON.parse(localStorage.getItem(k)||'null'),s=r&&(r.currentSession||r.session||r);if(s&&(s.refresh_token||s.access_token))return;}}catch(_){}location.replace('./?locked=1');})();</script>
+<main class="app">
+  <header class="head"><a class="back" href="./financeiro.html" aria-label="Voltar ao Financeiro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></a><div><p class="ey">FINANCEIRO</p><h1>Reembolsos</h1></div></header>
+  <section class="bar"><span class="muted">A receber</span><b id="hero">—</b></section>
+  <section class="cards" id="kpis"></section>
+  <div id="lista"></div>
+</main>
+<div class="pn-scrim" id="pnScrim"></div>
+<section class="pn-sheet" id="pnSheet" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Detalhes">
+  <div class="pn-grab" id="pnGrab"><i></i></div>
+  <button type="button" class="pn-x" id="pnX" aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <div class="pn-body" id="pnBody"></div>
+</section>
+<script src="./supabase-project-config.js?v=1"></script>
+<script src="./supabase-shared-storage.js?v=17"></script>
+<script src="./financeiro-paineis.js?v=1"></script>
+</body>
+</html>
