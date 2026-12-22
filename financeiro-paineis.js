@@ -31,12 +31,22 @@
 
   // ---------- páginas ----------
   const PAG = document.body.dataset.painel;
-  const ST_R = { aberto: 'Aberto', aguardando: 'Aguardando', concluido: 'Recebido', negado: 'Negado' };
   const ST_F = { recuperavel: 'Recuperável', urgente: 'Recuperável', perdida: 'Perdida', recuperada: 'Recuperada', devolvida: 'Devolvida' };
   const CHANCE = { alta: 'Chance alta', media: 'Chance média', baixa: 'Chance baixa' };
   let itens = [], abertoId = null;
 
-  const linha = (id, dot, t, sub, v, vsub) => '<button type="button" class="pn-it" data-id="' + esc(id) + '"><i class="pn-d d-' + dot + '"></i><span><b>' + esc(t) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span><span class="v">' + v + (vsub ? '<small>' + esc(vsub) + '</small>' : '') + '</span></button>';
+  // Selo do reembolso: verde (caiu), amarelo (em andamento, com prazo) ou vermelho (negado, sem prazo ou prazo vencido).
+  const selo = x => x.status === 'concluido' ? 'ok' : x.status === 'negado' || !x.prazo_legal || /venc(eu|ido)/i.test(x.prazo_legal) ? 'nao' : 'and';
+  const SELO_TXT = { ok: 'Concluído', and: 'Em andamento', nao: 'Sem prazo' };
+  const seloTxt = x => x.status === 'negado' ? 'Negado' : SELO_TXT[selo(x)];
+  const SELO_SVG = {
+    ok: '<path d="M4.9 12.7c1.5.5 2.9 1.7 4 3.3C11.300 11.600 14.700 8.200 19.400 6.200 15.600 9.700 12.400 13.900 10 19.100c-.4.8-1.500.8-1.900 0C7.200 16.900 6.200 14.700 4.900 12.700z"/>',
+    and: '<circle cx="7" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="17" cy="12" r="1.9"/>',
+    nao: '<path d="M8 8l8 8M16 8l-8 8" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>'
+  };
+  const seloHtml = s => '<i class="pn-s s-' + s + '" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor">' + SELO_SVG[s] + '</svg></i>';
+
+  const linha = (id, dot, t, sub, v, vsub, s) => '<button type="button" class="pn-it' + (s ? ' com-selo' : '') + '" data-id="' + esc(id) + '">' + (s ? seloHtml(s) : '<i class="pn-d d-' + dot + '"></i>') + '<span><b>' + esc(t) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span><span class="v">' + v + (vsub ? '<small>' + esc(vsub) + '</small>' : '') + '</span></button>';
   const grupo = (t, total, rows) => rows.length ? '<h2 class="pn-gh"><span>' + t + ' · ' + rows.length + '</span><em>' + total + '</em></h2><section class="list">' + rows.join('') + '</section>' : '';
   const kpi = (dot, v, l) => '<div class="card"><b>' + v + '</b><span><i class="pn-d d-' + dot + '"></i>' + l + '</span></div>';
   const curto = s => String(s || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim();
@@ -46,12 +56,13 @@
   function renderReemb() {
     itens = cfg().reembolsosPainel?.itens || [];
     if (!itens.length) { $('#hero').textContent = '—'; $('#kpis').innerHTML = ''; $('#lista').innerHTML = '<div class="empty">Sem dados ainda.</div>'; return; }
-    const by = s => itens.filter(x => s.includes(x.status)).sort((a, b) => cents(b.valor) - cents(a.valor));
-    const and = by(['aberto', 'aguardando']), rec = by(['concluido']), neg = by(['negado']);
-    $('#hero').textContent = money(soma(and.map(x => x.valor)));
-    $('#kpis').innerHTML = kpi('aguardando', and.length, 'Em andamento') + kpi('concluido', money(soma(rec.map(x => x.valor))), 'Recebido') + kpi('negado', neg.length, 'Negado');
-    const row = x => linha(x.id, x.status, x.empresa, curto(x.nome), cents(x.valor) ? money(cents(x.valor)) : '—');
-    $('#lista').innerHTML = grupo('EM ANDAMENTO', money(soma(and.map(x => x.valor))), and.map(row)) + grupo('RECEBIDOS', money(soma(rec.map(x => x.valor))), rec.map(row)) + grupo('NEGADOS', money(soma(neg.map(x => x.valor))), neg.map(row));
+    const by = s => itens.filter(x => selo(x) === s).sort((a, b) => cents(b.valor) - cents(a.valor));
+    const and = by('and'), ok = by('ok'), nao = by('nao'), total = l => money(soma(l.map(x => x.valor)));
+    $('#hero').textContent = total(itens.filter(x => x.status === 'aberto' || x.status === 'aguardando'));
+    const k = (s, v, l) => '<div class="card"><b>' + v + '</b><span>' + seloHtml(s) + l + '</span></div>';
+    $('#kpis').innerHTML = k('ok', ok.length, 'Concluído') + k('and', and.length, 'Em andamento') + k('nao', nao.length, 'Sem prazo ou negado');
+    const row = x => linha(x.id, x.status, x.empresa, curto(x.nome), cents(x.valor) ? money(cents(x.valor)) : '—', selo(x) === 'and' ? '' : seloTxt(x), selo(x));
+    $('#lista').innerHTML = grupo('EM ANDAMENTO', total(and), and.map(row)) + grupo('SEM PRAZO OU NEGADO', total(nao), nao.map(row)) + grupo('CONCLUÍDOS', total(ok), ok.map(row));
   }
 
   function renderRefat() {
@@ -89,7 +100,7 @@
   const quebra = (s, re) => { const m = re.exec(String(s || '')); return m ? [esc(m[1]), esc(m[2])] : ['•', esc(s)]; };
   function detReemb(x) {
     const pp = x.proximo_passo || {}, ua = x.ultima_acao || {};
-    return '<div class="pn-top"><p>' + esc(x.empresa) + '</p><h3>' + esc(x.nome) + '</h3><div class="pn-pills"><span class="pn-pill"><i class="pn-d d-' + esc(x.status) + '"></i>' + (ST_R[x.status] || esc(x.status)) + '</span>' + (CHANCE[x.chance] ? '<span class="pn-pill">' + CHANCE[x.chance] + '</span>' : '') + '</div></div>' +
+    return '<div class="pn-top"><p>' + esc(x.empresa) + '</p><h3>' + esc(x.nome) + '</h3><div class="pn-pills"><span class="pn-pill">' + seloHtml(selo(x)) + seloTxt(x) + '</span>' + (CHANCE[x.chance] ? '<span class="pn-pill">' + CHANCE[x.chance] + '</span>' : '') + '</div></div>' +
       '<div class="pn-big' + (x.status === 'concluido' ? ' ok' : x.status === 'negado' ? ' off' : '') + '">' + (cents(x.valor) ? money(cents(x.valor)) : '—') + '</div>' +
       sec('RESUMO', [x.aberto_em && ['Aberto em', dataBR(x.aberto_em)], ua.data && ['Última ação', dataBR(ua.data, true) + ' · ' + esc(ua.texto)], x.prazo_legal && ['Prazo', esc(x.prazo_legal)]]) +
       sec('PRÓXIMO', [pp.quando && ['Quando', dataBR(pp.quando)], pp.canal && ['Canal', esc(pp.canal)], pp.texto && ['Fazer', esc(pp.texto)]]) +

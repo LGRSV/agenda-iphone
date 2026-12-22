@@ -43,6 +43,16 @@ body.pn::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-a
 .d-concluido,.d-recuperada,.d-devolvida{background:#78d88b}
 .d-negado,.d-perdida{background:#6b7280}
 
+/* selos do reembolso (redondos): concluído, em andamento, sem prazo ou negado */
+.pn-s{display:grid;place-items:center;flex:0 0 auto;width:26px;height:26px;border-radius:50%;color:#17181c}
+.pn-s svg{width:20px;height:20px}
+.s-ok{background:#78d88b}
+.s-and{background:#ffc83d}
+.s-nao{background:#ff5f6d;color:#fff}
+.pn-it.com-selo{grid-template-columns:26px 1fr auto}
+.pn .card .pn-s,.pn-pill .pn-s{width:16px;height:16px}
+.pn .card .pn-s svg,.pn-pill .pn-s svg{width:12px;height:12px}
+
 /* bottom sheet */
 .pn-scrim{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.6);opacity:0;pointer-events:none;transition:opacity .28s var(--ease-out)}
 .pn-scrim.on{opacity:1;pointer-events:auto}
