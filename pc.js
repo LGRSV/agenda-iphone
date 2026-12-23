@@ -95,6 +95,7 @@ async function iniciar() {
   if (TELA_N > 1) { document.title = `PC remoto · Tela ${TELA_N}`; document.querySelector('.head h1').textContent = `PC remoto · Tela ${TELA_N}`; }
   el('vazio').textContent = 'Abrindo a tela do PC…';
   modoFoto();       // imagem já na primeira volta
+  if (porPc && 'VideoDecoder' in window) fluxoHttps();   // vídeo pelo mesmo https da agenda: não depende do WebRTC
   carregarIce();    // credenciais TURN já a caminho
   tentarVideo();    // e o vídeo em paralelo
 }
@@ -109,7 +110,7 @@ async function tentarVideo() {
 
 function novaTentativa() {
   clearTimeout(retry);
-  retry = setTimeout(() => { if (!video && !document.hidden) tentarVideo(); }, NOVA_TENTATIVA_MS);
+  retry = setTimeout(() => { if (!video && !document.hidden) tentarVideo(); }, fluxo ? 180000 : NOVA_TENTATIVA_MS);   // com o vídeo por https no ar, insiste menos no direto
 }
 
 // ---------------------------------------------------------------- vídeo ao vivo (WebRTC)
@@ -136,7 +137,7 @@ async function conectarVideo(limite) {
   pc.onconnectionstatechange = () => {
     status();
     if (video && pc && ['failed', 'disconnected', 'closed'].includes(pc.connectionState)) {   // o vídeo caiu: volta para a foto
-      fechar(); modoFoto(); novaTentativa();
+      fechar(); modoFoto(); novaTentativa(); if (porPc && 'VideoDecoder' in window) fluxoHttps();
     }
   };
   // 23/12/2026: em rede fechada o caminho de retransmissão (relay) demora mais de 2 s e o pedido saía sem ele: o vídeo nunca abria.
@@ -158,7 +159,7 @@ async function conectarVideo(limite) {
   await pc.setRemoteDescription({ type: 'answer', sdp: resposta });
   while (pc === meu && pc.connectionState !== 'connected' && restante() > 0) await esperar(200);
   if (pc !== meu || pc.connectionState !== 'connected') throw new Error('sem conexão direta em ' + Math.round(limite / 1000) + ' s');
-  video = true; foto = false; clearInterval(timerAtivo); timerAtivo = null;
+  video = true; foto = false; pararFluxo(); clearInterval(timerAtivo); timerAtivo = null;
   el('img').hidden = true; el('video').hidden = false; el('vazio').hidden = true;
   Promise.resolve(marcarAtivo(0)).then(() => { });   // o PC para de mandar fotos
   medirFps();
@@ -183,9 +184,96 @@ function medirFps() {
   v.requestVideoFrameCallback(conta);
 }
 
+// ---------------------------------------------------------------- vídeo por https (23/12/2026)
+// Rede do trabalho não deixa passar o WebRTC. O PC manda H.264 num fetch sem fim (/api/pc/video) e o WebCodecs desenha
+// no <canvas>; mouse e teclado vão em lotes por /api/pc/controle, com o nº do último quadro mostrado (sem ele o PC espera).
+let fluxo = false, fx = null;
+const cv = el('cv'), aoVivo = () => video || fluxo;
+function pararFluxo() {
+  const f = fx; fx = null; fluxo = false; cv.hidden = true;
+  if (f) { f.ctrl.abort(); clearInterval(f.timer); try { f.dec?.close(); } catch (_) { } }
+}
+async function fluxoHttps() {
+  if (fx) return;
+  let falhas = 0;
+  while (!video && !fx) {
+    if (document.hidden) { await esperar(1000); continue; }
+    const f = fx = { id: [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join(''), ctrl: new AbortController(), ack: 0, dito: 0, seq: 0, voo: 0, fila: [], n: 0, em: performance.now() };
+    let ok = false;
+    try { ok = await lerFluxo(f); } catch (e) { ok = f.n > 0; if (e.name !== 'AbortError') console.warn('fluxo:', e.message); }
+    clearInterval(f.timer); try { f.dec?.close(); } catch (_) { }
+    if (fx !== f) return;          // o vídeo direto assumiu
+    fx = null;
+    falhas = ok ? 0 : falhas + 1;
+    if (!ok) { fluxo = false; cv.hidden = true; if (!video) modoFoto(); await esperar(Math.min(30000, 1500 * falhas)); }
+  }
+}
+async function lerFluxo(f) {
+  await LU.pedir('/api/pc/estado');                // descobre se vai pelo túnel ou pela ponte
+  const base = await LU.endereco();
+  // POST de propósito: o túnel rápido da Cloudflare segura resposta contínua de GET até o fim (cloudflared #1449)
+  const r = await fetch(`${base}/api/pc/video?tela=${TELA_N}&id=${f.id}`, { method: 'POST', headers: { Authorization: `Bearer ${LU.cfg().token}` }, cache: 'no-store', signal: f.ctrl.signal });
+  if (!r.ok || !r.body) throw new Error('vídeo por https: ' + r.status);
+  const cx = cv.getContext('2d', { alpha: false, desynchronized: true });
+  f.dec = new VideoDecoder({
+    output: q => {
+      if (cv.width !== q.displayWidth || cv.height !== q.displayHeight) { cv.width = q.displayWidth; cv.height = q.displayHeight; }
+      cx.drawImage(q, 0, 0); f.ack = q.timestamp; q.close(); f.n++;
+      if (!fluxo && fx === f) {
+        fluxo = true; foto = false; clearInterval(timerAtivo); timerAtivo = null; marcarAtivo(0);
+        cv.hidden = false; el('img').hidden = true; el('vazio').hidden = true; enviar({ t: 'telas' }); status();
+      }
+    },
+    error: e => { console.warn('decodificador:', e.message); f.ctrl.abort(); }
+  });
+  f.timer = setInterval(() => {
+    const t = performance.now();
+    if (f.ack !== f.dito || t - f.em > 3000) mandarFluxo(f, true);
+    if (t - f.visto > 9000) f.ctrl.abort();        // o PC manda sinal a cada 2 s; sem nada, recomeça
+    if (t - (f.t0 || 0) > 2000) { fps = Math.round((f.n - (f.n0 || 0)) * 1000 / (t - (f.t0 || t - 2000))); f.n0 = f.n; f.t0 = t; status(); }
+  }, 150);
+  f.visto = performance.now();
+  const lei = r.body.getReader();
+  let buf = new Uint8Array(0);
+  for (;;) {
+    const { done, value } = await lei.read();
+    if (done) return f.n > 0;
+    f.visto = performance.now();
+    if (buf.length) { const j = new Uint8Array(buf.length + value.length); j.set(buf); j.set(value, buf.length); buf = j; } else buf = value;
+    let p = 0;
+    while (buf.length - p >= 9) {
+      const d = new DataView(buf.buffer, buf.byteOffset + p, 9), tam = d.getUint32(0), chave = d.getUint8(4), num = d.getUint32(5);
+      if (buf.length - p < 9 + tam) break;
+      if (tam) {
+        const q = buf.slice(p + 9, p + 9 + tam);
+        if (chave && f.dec.state === 'unconfigured') f.dec.configure({ codec: codecDo(q), optimizeForLatency: true });
+        if (f.dec.state === 'configured') f.dec.decode(new EncodedVideoChunk({ type: chave ? 'key' : 'delta', timestamp: num, data: q }));
+      }
+      p += 9 + tam;
+    }
+    buf = buf.slice(p);
+  }
+}
+function codecDo(q) {   // perfil e nível saem do próprio vídeo (SPS)
+  for (let i = 0; i + 7 < q.length; i++) if (!q[i] && !q[i + 1] && q[i + 2] === 1 && (q[i + 3] & 31) === 7) return 'avc1.' + [q[i + 4], q[i + 5], q[i + 6]].map(b => b.toString(16).padStart(2, '0')).join('');
+  return 'avc1.42E028';
+}
+async function mandarFluxo(f, soAck) {   // até 3 pedidos no ar; o PC põe em ordem pelo seq
+  if (fx !== f || f.voo >= 3 || (soAck && f.voo && f.fila.length === 0)) return;
+  const msgs = f.fila.splice(0), corpo = { id: f.id, ack: f.ack, msgs };
+  if (msgs.length) corpo.seq = ++f.seq;
+  f.dito = f.ack; f.em = performance.now(); f.voo++;
+  try {
+    const r = await LU.pedir('/api/pc/controle', { method: 'POST', body: corpo, timeout: 8000 });
+    for (const m of r.r || []) if (m.t === 'telas') mostrarTelas(m); else if (m.t === 'aviso') aviso(m.texto);
+  } catch (_) { }
+  f.voo--;
+  if (f.fila.length) mandarFluxo(f);
+}
+
 // ---------------------------------------------------------------- modo foto (reserva)
 function modoFoto() {
-  if (foto || TELA_N > 1) return;   // a foto de reserva só existe da Tela 1
+  if (fluxo || foto || TELA_N > 1) return;   // a foto de reserva só existe da Tela 1
   foto = true;
   manterAtivo(); clearInterval(timerAtivo); timerAtivo = setInterval(manterAtivo, 20000);
   quadros();
@@ -234,6 +322,7 @@ async function status() {
     el('status').innerHTML = `<span class="dot on"></span>Vídeo ao vivo${fps ? ` · ${fps} q/s` : ''}`;
     return;
   }
+  if (fluxo) { el('status').innerHTML = `<span class="dot on"></span>Vídeo ao vivo · rede do trabalho${fps ? ` · ${fps} q/s` : ''}`; return; }
   let seg = Infinity;
   if (porPc) {
     const e = await LU.pedir('/api/pc/estado').catch(() => null);
@@ -252,6 +341,11 @@ el('status').addEventListener('click', () => { if (!video && !tentando) { clearT
 // ---------------------------------------------------------------- controle
 function enviar(m) {
   if (dc && dc.readyState === 'open') { dc.send(JSON.stringify(m)); return; }
+  if (fluxo && fx) {
+    const u = fx.fila[fx.fila.length - 1];
+    if (m.t === 'move' && u?.t === 'move') fx.fila[fx.fila.length - 1] = m; else fx.fila.push(m);   // só a última posição importa
+    mandarFluxo(fx); return;
+  }
   // modo foto: só os comandos que a fila do pc_remoto.py entende
   const xy = 'x' in m ? { x: m.x, y: m.y } : {};
   if (m.t === 'click') comando({ tipo: m.b === 'right' ? 'direito' : m.n === 2 ? 'duplo' : 'clique', ...xy });
@@ -262,7 +356,7 @@ function enviar(m) {
 
 function posicao(e, alvo, livre) {   // ponto tocado → coordenada 0–1 da tela do PC (desconta as faixas pretas do vídeo)
   const r = alvo.getBoundingClientRect();
-  const vw = alvo.videoWidth || alvo.naturalWidth || 16, vh = alvo.videoHeight || alvo.naturalHeight || 9;
+  const vw = alvo.videoWidth || alvo.naturalWidth || (alvo === cv && cv.width) || 16, vh = alvo.videoHeight || alvo.naturalHeight || (alvo === cv && cv.height) || 9;
   const s = Math.min(r.width / vw, r.height / vh), w = vw * s, h = vh * s;
   const x = (e.clientX - r.left - (r.width - w) / 2) / w, y = (e.clientY - r.top - (r.height - h) / 2) / h;
   // 04/12/2026: arrastando com o mouse, passa da borda (até -1 ou 2) e o PC leva o cursor para a tela vizinha
@@ -284,7 +378,7 @@ function cliqueDoModo(p) {
 
 // ---- zoom: dois dedos ampliam e movem (transform nas mídias); o botão Zoom alterna 1× → 2× → 3×
 let zoom = 1, tx = 0, ty = 0;
-const midias = () => [el('img'), el('video')];
+const midias = () => [el('img'), el('video'), cv];
 function aplicarZoom() {
   const r = el('tela').getBoundingClientRect();
   zoom = Math.min(6, Math.max(1, zoom));
@@ -321,7 +415,7 @@ function ligar(alvo) {
       if (dedos.size > 2) return;
     }
     const p = posicao(e, alvo); ultimoXY = p;
-    if (e.pointerType === 'mouse' && video) {
+    if (e.pointerType === 'mouse' && aoVivo()) {
       enviar({ t: 'down', b: ['left', 'middle', 'right'][e.button] || 'left', ...p });
       mouseApertado = true; alvo.setPointerCapture(e.pointerId); e.preventDefault(); return;
     }
@@ -338,11 +432,11 @@ function ligar(alvo) {
       }
     }
     const p = posicao(e, alvo, e.pointerType === 'mouse' && mouseApertado);   // arrastando: pode sair pela borda
-    if (e.pointerType === 'mouse' && video) {   // um movimento por quadro de tela, no máximo
+    if (e.pointerType === 'mouse' && aoVivo()) {   // um movimento por quadro de tela, no máximo
       if (!pendente) requestAnimationFrame(() => { enviar({ t: 'move', ...pendente }); pendente = null; });
       pendente = p; return;
     }
-    if (!toque || toque.feito || !video) return;
+    if (!toque || toque.feito || !aoVivo()) return;
     if (!toque.arrasto && Math.hypot(e.clientX - toque.x, e.clientY - toque.y) > 12) {
       toque.arrasto = true; clearTimeout(toque.timer);
       enviar({ t: 'down', b: 'left', ...toque.p });
@@ -357,7 +451,7 @@ function ligar(alvo) {
     }
     const p = posicao(e, alvo, e.pointerType === 'mouse' && mouseApertado);
     if (e.pointerType === 'mouse') mouseApertado = false;
-    if (e.pointerType === 'mouse' && video) { enviar({ t: 'up', b: ['left', 'middle', 'right'][e.button] || 'left', ...p }); return; }
+    if (e.pointerType === 'mouse' && aoVivo()) { enviar({ t: 'up', b: ['left', 'middle', 'right'][e.button] || 'left', ...p }); return; }
     if (!toque) return;
     clearTimeout(toque.timer);
     if (toque.arrasto) enviar({ t: 'up', b: 'left', ...p });
@@ -371,7 +465,7 @@ function ligar(alvo) {
     enviar({ t: 'wheel', d: -Math.sign(e.deltaY) * Math.max(1, Math.round(Math.abs(e.deltaY) / 100)), ...posicao(e, alvo) });
   }, { passive: false });
 }
-ligar(el('video')); ligar(el('img'));
+ligar(el('video')); ligar(el('img')); ligar(cv);
 
 function escolherModo(m) {
   modo = m;
@@ -428,7 +522,7 @@ el('form').addEventListener('submit', e => {
 const ESPECIAIS = { Enter: 'enter', Backspace: 'backspace', Tab: 'tab', Escape: 'esc', Delete: 'delete', Home: 'home', End: 'end',
   PageUp: 'pageup', PageDown: 'pagedown', ArrowLeft: 'left', ArrowUp: 'up', ArrowRight: 'right', ArrowDown: 'down', F5: 'f5', F11: 'f11', ' ': 'space' };
 document.addEventListener('keydown', e => {
-  if (e.target === el('txt') || !(video || foto)) return;
+  if (e.target === el('txt') || !(aoVivo() || foto)) return;
   const mods = [e.ctrlKey && 'ctrl', e.altKey && 'alt', e.metaKey && 'win'].filter(Boolean);
   if (!mods.length && e.key.length === 1) { enviar({ t: 'text', s: e.key }); e.preventDefault(); return; }
   const k = ESPECIAIS[e.key] || (e.key.length === 1 ? e.key.toLowerCase() : '');
@@ -441,9 +535,11 @@ document.addEventListener('visibilitychange', async () => {
   if (document.hidden) {   // saiu da página: libera o PC
     clearTimeout(retry);
     if (video) { fechar(); foto = false; }
+    pararFluxo();
     await marcarAtivo(0);
   } else {
     if (!video && !foto) modoFoto(); else if (foto) manterAtivo();
+    if (!video && porPc && 'VideoDecoder' in window) fluxoHttps();
     if (!video) tentarVideo();
   }
 });
