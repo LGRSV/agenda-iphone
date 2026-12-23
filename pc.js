@@ -139,13 +139,18 @@ async function conectarVideo(limite) {
       fechar(); modoFoto(); novaTentativa();
     }
   };
-  await pc.setLocalDescription(await pc.createOffer());
-  await new Promise(ok => {   // junta os candidatos de rede (no máx. 1,2 s)
-    if (pc.iceGatheringState === 'complete') return ok();
-    const t = setTimeout(ok, iceTurn ? 2000 : 1200);
-    pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); ok(); } });
+  // 23/12/2026: em rede fechada o caminho de retransmissão (relay) demora mais de 2 s e o pedido saía sem ele: o vídeo nunca abria.
+  let relay = false; const erros = new Set();
+  pc.addEventListener('icecandidateerror', e => { if (erros.size < 6) erros.add(`${e.errorCode}@${String(e.url || '').replace(/[^\w:.?=-]/g, '')}`); });
+  await new Promise(ok => {
+    const t = setTimeout(ok, iceTurn ? 9000 : 1200);
+    const pronto = () => { clearTimeout(t); ok(); };
+    pc.addEventListener('icecandidate', e => { if (/ typ relay/.test(e.candidate?.candidate || '')) { relay = true; setTimeout(pronto, 150); } });
+    pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') pronto(); });
+    pc.createOffer().then(o => pc.setLocalDescription(o)).catch(pronto);
   });
-  const sid = await novoSinal((TELA_N > 1 ? `tela:${TELA_N}\n` : '') + pc.localDescription.sdp);
+  const diag = `a=x-diag:turn=${iceTurn ? 1 : 0};relay=${relay ? 1 : 0};${[...erros].join(',')}\r\n`;   // vai para o log do PC; o SDP ignora
+  const sid = await novoSinal((TELA_N > 1 ? `tela:${TELA_N}\n` : '') + pc.localDescription.sdp + diag);
   let resposta = '';
   while (!resposta && restante() > 0) resposta = await lerResposta(sid, restante());   // o PC responde em ~1,5 s
   if (!resposta) throw new Error('o PC não respondeu a tempo');
