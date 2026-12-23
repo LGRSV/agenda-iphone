@@ -22,6 +22,8 @@
     const a = $('#pnAtR'), b = $('#pnAtF');
     if (a) a.textContent = r.length ? money(soma(r.filter(x => x.status === 'aberto' || x.status === 'aguardando').map(x => x.valor))) : '—';
     if (b) b.textContent = f ? brl(f.taxa_recuperavel) : '—';
+    const p = c.perdidoPainel?.itens || [], d = $('#pnAtP');
+    if (d) d.textContent = p.length ? money(soma(p.map(x => x.valor))) : '—';
   };
   if (!document.body.classList.contains('pn')) {
     atalhos();
@@ -82,8 +84,14 @@
       grupo('JÁ RECUPERADA', money(soma(ok.map(v => v.taxa_valor))), ok.map(v => row(v)));
   }
 
+  function renderPerdido() {
+    itens = [...(cfg().perdidoPainel?.itens || [])].sort((a, b) => cents(b.valor) - cents(a.valor));
+    $('#hero').textContent = itens.length ? money(soma(itens.map(x => x.valor))) : '—';
+    $('#lista').innerHTML = itens.length ? '<section class="list">' + itens.map(x => linha(x.id, 'perdida', x.nome, x.resumo, brl(x.valor))).join('') + '</section>' : '<div class="empty">Sem dados ainda.</div>';
+  }
+
   // ---------- detalhe (bottom sheet) ----------
-  const notaKey = id => (PAG === 'refat' ? 'f:' : 'r:') + id;
+  const notaKey = id => ({ refat: 'f:', perdido: 'p:' }[PAG] || 'r:') + id;
   const notaDe = id => (cfg().painelNotas || {})[notaKey(id)] || '';
   let notaT = null, notaPend = null;
   const salvarNota = () => {
@@ -119,11 +127,16 @@
       notaHtml(v.id);
   }
 
+  function detPerdido(x) {
+    return '<div class="pn-top"><p>' + esc(x.resumo) + '</p><h3>' + esc(x.nome) + '</h3></div><div class="pn-big off">' + brl(x.valor) + '</div>' +
+      sec('DÍVIDA', [x.desde && ['Desde', dataBR(x.desde)], x.motivo && ['O que foi', esc(x.motivo)], x.disse && ['O que disse', esc(x.disse)], x.cobrado && ['Cobrado em', dataBR(x.cobrado)]]) + notaHtml(x.id);
+  }
+
   const sheet = $('#pnSheet'), scrim = $('#pnScrim'), body = $('#pnBody');
   function abrir(id) {
     const x = itens.find(i => String(i.id) === String(id)); if (!x) return;
     abertoId = x.id;
-    body.innerHTML = PAG === 'refat' ? detRefat(x) : detReemb(x);
+    body.innerHTML = ({ refat: detRefat, perdido: detPerdido }[PAG] || detReemb)(x);
     body.scrollTop = 0;
     sheet.setAttribute('aria-hidden', 'false');
     sheet.classList.add('vai');
@@ -158,7 +171,7 @@
   body.addEventListener('pointerdown', e => { if (e.target.closest('.pn-top')) ini(e); });
   body.addEventListener('pointermove', mov); body.addEventListener('pointerup', fim); body.addEventListener('pointercancel', fim);
 
-  const render = () => { PAG === 'refat' ? renderRefat() : renderReemb(); };
+  const render = () => ({ refat: renderRefat, perdido: renderPerdido }[PAG] || renderReemb)();
   window.addEventListener('agenda:remote-sync', e => { if (['all', 'settings'].includes(e.detail?.documentKey)) render(); });
   render();
   const h = /^#abrir=(.+)$/.exec(location.hash); if (h) abrir(decodeURIComponent(h[1]));

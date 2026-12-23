@@ -91,9 +91,12 @@ body.pn::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-a
 /* atalhos no financeiro.html */
 .pn-atalhos{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 0}
 .pn-atalho{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:50px;padding:9px 12px;border:1px solid var(--ar-line,#3b404a);border-radius:14px;background:var(--ar-paper,#202228);color:var(--ar-fg,#f7f8fb);text-decoration:none;-webkit-tap-highlight-color:transparent}
+.pn-largo{grid-column:1/-1}
 .pn-atalho:active{transform:scale(.98)}
 .pn-atalho span{display:block;color:var(--ar-muted,#a6acb8);font-size:11px;font-weight:700}
 .pn-atalho b{display:block;margin-top:2px;font-size:14px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pn-atalho i{font-style:normal;color:var(--ar-muted,#a6acb8);font-size:18px}
 @media(max-width:360px){.pn .app{padding-left:12px;padding-right:12px}.pn .card b{font-size:14px}}
 @media(prefers-reduced-motion:reduce){.pn-sheet,.pn-scrim{transition-duration:.001ms!important}}
+[data-painel="perdido"] .list{margin-top:10px}
+[data-painel="perdido"] #hero{color:var(--ar-muted,#a6acb8)!important}
