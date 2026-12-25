@@ -38,9 +38,9 @@
   let itens = [], abertoId = null;
 
   // Selo do reembolso: verde (caiu), amarelo (em andamento, com prazo) ou vermelho (negado, sem prazo ou prazo vencido).
-  const selo = x => x.status === 'concluido' ? 'ok' : x.status === 'negado' || !x.prazo_legal || /venc(eu|ido)/i.test(x.prazo_legal) ? 'nao' : 'and';
+  const selo = x => x.status === 'concluido' ? 'ok' : x.status === 'parcial' ? 'and' : x.status === 'negado' || !x.prazo_legal || /venc(eu|ido)/i.test(x.prazo_legal) ? 'nao' : 'and';
   const SELO_TXT = { ok: 'Concluído', and: 'Em andamento', nao: 'Sem prazo' };
-  const seloTxt = x => x.status === 'negado' ? 'Negado' : SELO_TXT[selo(x)];
+  const seloTxt = x => x.status === 'negado' ? 'Negado' : x.status === 'parcial' ? 'Parcialmente atendido' : SELO_TXT[selo(x)];
   const SELO_SVG = {
     ok: '<path d="M4.9 12.7c1.5.5 2.9 1.7 4 3.3C11.300 11.600 14.700 8.200 19.400 6.200 15.600 9.700 12.400 13.900 10 19.100c-.4.8-1.500.8-1.900 0C7.200 16.900 6.200 14.700 4.900 12.700z"/>',
     and: '<circle cx="7" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="17" cy="12" r="1.9"/>',
@@ -63,7 +63,7 @@
     $('#hero').textContent = total(itens.filter(x => x.status === 'aberto' || x.status === 'aguardando'));
     const k = (s, v, l) => '<div class="card"><b>' + v + '</b><span>' + seloHtml(s) + l + '</span></div>';
     $('#kpis').innerHTML = k('ok', ok.length, 'Concluído') + k('and', and.length, 'Em andamento') + k('nao', nao.length, 'Sem prazo ou negado');
-    const row = x => linha(x.id, x.status, x.empresa, curto(x.nome), cents(x.valor) ? money(cents(x.valor)) : '—', selo(x) === 'and' ? '' : seloTxt(x), selo(x));
+    const row = x => linha(x.id, x.status, x.empresa, curto(x.nome), cents(x.valor) ? money(cents(x.valor)) : '—', selo(x) === 'and' && x.status !== 'parcial' ? '' : seloTxt(x), selo(x));
     $('#lista').innerHTML = grupo('EM ANDAMENTO', total(and), and.map(row)) + grupo('SEM PRAZO OU NEGADO', total(nao), nao.map(row)) + grupo('CONCLUÍDOS', total(ok), ok.map(row));
   }
 
