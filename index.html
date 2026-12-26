@@ -344,7 +344,8 @@
       task.done=!task.done;
       recentToggle.set(String(task.id),Date.now());
       try{window.AgendaShareSync&&window.AgendaShareSync.onToggle(task)}catch(_){}
-      const finish=()=>{save();requestAnimationFrame(()=>{render();showToast(task.done?'Tarefa concluída':'Tarefa reaberta')})};
+      const feita=task.done;save(); // grava no toque: esperar a animação deixava a sincronização trocar a lista no meio e a marcação sumia
+      const finish=()=>requestAnimationFrame(()=>{render();showToast(feita?'Tarefa concluída':'Tarefa reaberta')});
       const card=document.querySelector('.task-card .check[data-id="'+String(taskId).replace(/"/g,'')+'"]')?.closest('.task-card');
       if(task.done&&card){
         card.classList.add('task-completing');
@@ -1951,7 +1952,7 @@ ${SO_CLAUDE?'MODO ATUAL: so texto e sem internet. NAO use web_search: se pedirem
   <script src="./calendario-cheio.js?v=3" defer></script>
   <script src="./header-cleanup.js?v=6" defer></script>
   <script src="./supabase-project-config.js?v=1" defer></script>
-  <script src="./supabase-shared-storage.js?v=17" defer></script>
+  <script src="./supabase-shared-storage.js?v=18" defer></script>
   <script src="./supabase-login-ui.js?v=5" defer></script>
   <script src="./supabase-simple-access.js?v=6" defer></script>
   <script src="./auth-gate.js?v=2" defer></script>

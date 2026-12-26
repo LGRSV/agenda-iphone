@@ -406,10 +406,24 @@
     return { payload: localPayload, version: null };
   }
 
+  // 26/12/2026: baixar ou enviar leva alguns segundos, e o que a pessoa marcava nesse
+  // meio-tempo era coberto pela cópia antiga (a tarefa voltava a ficar aberta). Aqui só o que
+  // mudou neste aparelho desde "base" entra por cima de "servidor"; base null = entra tudo.
+  function juntarEdicao(key, base, local, servidor) {
+    if (key === 'tasks') {
+      const antes = new Map((Array.isArray(base) ? base : []).map(t => [String(t && t.id), JSON.stringify(t)]));
+      const mudou = (Array.isArray(local) ? local : []).filter(t => t && antes.get(String(t.id)) !== JSON.stringify(t));
+      return mergeTasks(mudou, servidor, tombstones());
+    }
+    const antes = base && typeof base === 'object' ? base : {};
+    return mergeNotes(Object.fromEntries(Object.entries(local || {}).filter(([id, v]) => JSON.stringify(antes[id]) !== JSON.stringify(v))), servidor || {});
+  }
+
   // Envia um documento. Devolve 'ok', 'skip' (não enviar agora) ou 'recovered'
   // (vazio suspeito: baixa do servidor em vez de apagar).
-  async function pushOne(key) {
+  async function pushOne(key, lido = {}) {
     let payload = read(key);
+    lido[key] = dirty()[key]; // carimbo da última edição que está indo neste envio
     if (isSuspiciouslyEmpty(key, payload)) return 'recovered';
     // Lugares/visitas carimbados por outra conta (troca de conta no mesmo
     // aparelho com pendência antiga): nunca sobem para a conta atual.
@@ -418,8 +432,11 @@
     }
     let baseVersion = null;
     if (MERGE_KEYS.has(key)) {
-      const { payload: merged, version } = await reconcileForPush(key, payload);
-      if (JSON.stringify(merged) !== JSON.stringify(payload)) { write(key, merged); notifySync(key); }
+      const { payload: recebido, version } = await reconcileForPush(key, payload);
+      const local = read(key); // pode ter mudado durante a espera
+      const merged = JSON.stringify(local) === JSON.stringify(payload) ? recebido : juntarEdicao(key, payload, local, recebido);
+      lido[key] = dirty()[key];
+      if (JSON.stringify(merged) !== JSON.stringify(local)) { write(key, merged); notifySync(key); }
       payload = merged; baseVersion = version;
     }
     let dbKey = key;
@@ -455,7 +472,7 @@
   async function pushDocs(keys = Object.keys(DOCUMENTS), silent = false) {
     if (!modoPc()) await requireAccess();
     syncing = true; render('Enviando…');
-    const pushed = [];
+    const pushed = [], lido = {};
     let recovered = false; const recoveredKeys = [];
     try {
       for (const key of keys) {
@@ -463,7 +480,7 @@
         // lê de novo, mescla de novo e reenvia (até 3 vezes).
         for (let tentativa = 0; ; tentativa++) {
           let r;
-          try { r = await pushOne(key); }
+          try { r = await pushOne(key, lido); }
           catch (error) {
             if (error && error.status === 409 && tentativa < 3) continue;
             if (error && error.status === 422) { r = 'recovered'; }
@@ -474,7 +491,8 @@
           break;
         }
       }
-      const d = dirty(); pushed.forEach(k => delete d[k]); saveDirty(d);
+      // Editado durante o envio: continua pendente e sobe no próximo.
+      const d = dirty(); pushed.forEach(k => { if (d[k] === lido[k]) delete d[k]; }); saveDirty(d);
       if (pushed.length) saveCfg({ lastSyncAt: new Date().toISOString() });
       if (!silent && pushed.length) toast(modoPc() ? 'Agenda enviada ao PC.' : 'Agenda enviada ao Supabase.');
       if (recovered) { toast('Dados locais vazios detectados — restaurando da nuvem em vez de apagar.'); (modoPc() ? pullDocs([...new Set(recoveredKeys)]) : pullAll()).catch(() => {}); }
@@ -488,28 +506,37 @@
     if (!modoPc()) await requireAccess();
     syncing = true; render('Baixando…');
     try {
+      const inicio = {}, pendente = keys && modoPc() ? dirty() : {};
+      for (const k of Object.keys(DOCUMENTS)) inicio[k] = localStorage.getItem(DOCUMENTS[k][0]);
       const data = await backend().docs(keys);
       let changed = false;
+      const manter = new Set(); // editado aqui e ainda não enviado: continua pendente
+      const receber = (k, novo) => {
+        const local = read(k), sujo = pendente[k] && !isEmptyPayload(local);
+        if (sujo || localStorage.getItem(DOCUMENTS[k][0]) !== inicio[k]) {
+          manter.add(k);
+          if (!MERGE_KEYS.has(k)) return;
+          novo = juntarEdicao(k, sujo ? null : json(inicio[k], null), local, novo);
+        }
+        if (JSON.stringify(local) !== JSON.stringify(novo ?? DOCUMENTS[k][1])) { write(k, novo); changed = true; }
+      };
       for (const row of data || []) {
         if (!DOCUMENTS[row.document_key]) continue;
         if (row.document_key === 'settings' && row.payload && typeof row.payload === 'object') {
           for (const [virtualDoc, field] of Object.entries(NESTED_IN_SETTINGS)) {
             if (!Object.prototype.hasOwnProperty.call(row.payload, field)) continue;
-            if (JSON.stringify(read(virtualDoc)) !== JSON.stringify(row.payload[field])) {
-              write(virtualDoc, row.payload[field]); changed = true;
-            }
+            receber(virtualDoc, row.payload[field]);
           }
         }
-        const before = JSON.stringify(read(row.document_key));
-        const after = JSON.stringify(row.payload ?? DOCUMENTS[row.document_key][1]);
-        if (before !== after) { write(row.document_key, row.payload); changed = true; }
+        receber(row.document_key, row.payload);
       }
       const vers = {};
       for (const row of data || []) if (row.version != null) vers[row.document_key] = row.version;
       if (keys) saveVersions(vers);
       else originalSetItem.call(localStorage, VERSIONS_KEY, JSON.stringify({ owner: versionOwner(), v: vers }));
-      if (keys) { const d = dirty(); keys.forEach(k => delete d[k]); saveDirty(d); }
-      else saveDirty({});
+      const d = dirty();
+      (keys || Object.keys(d)).forEach(k => { if (!manter.has(k)) delete d[k]; });
+      saveDirty(d);
       saveCfg({ lastSyncAt: new Date().toISOString() }); lastError = '';
       if (changed) notifySync('all');
       return data || [];
@@ -534,7 +561,7 @@
     try {
       if (pendente) {
         await syncNow();
-        if (Object.keys(dirty()).some(k => DOCUMENTS[k])) throw new Error(lastError || 'PC fora do ar, salvando no aparelho.');
+        if (lastError && Object.keys(dirty()).some(k => DOCUMENTS[k])) throw new Error(lastError);
       }
       const data = await backend().versions();
       const known = knownVersions();
