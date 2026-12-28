@@ -1,8 +1,8 @@
-/* Testa as regras de recorrência 'bdays' e 'monthly_bd' do index.html.
+/* Testa as regras de recorrência 'bdays' e 'monthly_bd' do antiga.html.
    Roda: node tests/dias-uteis.test.js (sem dependências) */
 'use strict';
 const fs = require('fs'), assert = require('assert');
-const src = fs.readFileSync(__dirname + '/../index.html', 'utf8');
+const src = fs.readFileSync(__dirname + '/../antiga.html', 'utf8');
 const pick = re => { const m = src.match(re); assert(m, 'trecho não encontrado: ' + re); return m[0]; };
 const code = [
   pick(/function dateAtNoon\([^\n]*?\n/),

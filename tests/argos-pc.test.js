@@ -149,7 +149,7 @@ const caso = async (nome, fn) => { await fn(); ok++; console.log('ok -', nome); 
     assert.ok(html.includes('PC.enviarArquivo(file, ui, subir)'));
     assert.ok(html.includes("from('argos_tunel')") && html.includes("from('argos_envios')"), 'caminho do Supabase sumiu');
     assert.ok(/if \(PC\) \{\s*try \{ await carregarPc\(\)/.test(html));
-    const idx = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    const idx = fs.readFileSync(path.join(__dirname, '..', 'antiga.html'), 'utf8');
     assert.ok(idx.includes('function pcDono()') && idx.includes('i==="argosMenuLink"&&pcDono()'));
     const sw = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
     assert.ok(/agenda-lagares-v36[2-9]/.test(sw.split('\n')[0]));

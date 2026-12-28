@@ -1,4 +1,4 @@
-const CACHE = 'agenda-lagares-v385-cronos';
+const CACHE = 'agenda-lagares-v386-cronos';
 const EDIT_SCRIPT = '<script src="./edit-enhancement.js?v=4" defer><\/script>';
 const TREINO_SCRIPT = '<script src="./treino.js?v=15" defer><\/script>';
 const PAINEL_SCRIPT = '<script src="./painel.js?v=2" defer><\/script>';
@@ -49,7 +49,7 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET') return;
-  if (new URL(request.url).pathname.startsWith('/agenda-iphone/cronos/')) return;   // o Cronos tem o vigia dele
+  if (/^\/agenda-iphone\/(cronos\/.*|index\.html)?$/.test(new URL(request.url).pathname)) return;   // o Cronos tem o vigia dele
 
   if (request.mode === 'navigate') {
     event.respondWith((async () => {
@@ -80,7 +80,7 @@ self.addEventListener('fetch', event => {
       // A agenda principal tem links para financeiro.html e gamificacao.html no menu,
       // então o teste por conteúdo acima a confundia com uma página auxiliar e o
       // Web Push nunca era carregado (só o aviso antigo, que funciona com o app aberto).
-      const isMain = /\/(index\.html)?$/.test(new URL(request.url).pathname);
+      const isMain = /\/antiga\.html$/.test(new URL(request.url).pathname);
       if (!isAuxPage && !html.includes('interface-polish.css')) html = html.replace('</head>', `${POLISH_STYLE}</head>`);
       if (!isAuxPage && !html.includes('edit-enhancement.js')) html = html.replace('</body>', `${EDIT_SCRIPT}</body>`);
       if (!isAuxPage && !html.includes('treino.js')) html = html.replace('</body>', `${TREINO_SCRIPT}</body>`);
