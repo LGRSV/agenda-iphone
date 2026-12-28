@@ -1,4 +1,4 @@
-const CACHE = 'agenda-lagares-v384-lembrete-fica';
+const CACHE = 'agenda-lagares-v385-cronos';
 const EDIT_SCRIPT = '<script src="./edit-enhancement.js?v=4" defer><\/script>';
 const TREINO_SCRIPT = '<script src="./treino.js?v=15" defer><\/script>';
 const PAINEL_SCRIPT = '<script src="./painel.js?v=2" defer><\/script>';
@@ -49,6 +49,7 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const request = event.request;
   if (request.method !== 'GET') return;
+  if (new URL(request.url).pathname.startsWith('/agenda-iphone/cronos/')) return;   // o Cronos tem o vigia dele
 
   if (request.mode === 'navigate') {
     event.respondWith((async () => {
